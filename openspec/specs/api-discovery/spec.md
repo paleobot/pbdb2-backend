@@ -20,7 +20,8 @@ The system SHALL serve an index/discovery document at each API base path — `/`
 path, keyed by the child's path segment, each an object whose `href` is an
 absolute URL, the public base URL (`api-foundation`) followed by the path. An
 entry SHALL be an object rather than a bare URL, so that fields added beside
-`href` later are additive.
+`href` later are additive. Routes nested under a resource (such as an
+occurrence's identifications) are not children of the version root.
 
 `links` SHALL hold only registered link relations, never a child's name. It SHALL
 include `self`. The `/api/v1` document SHALL also link the API description by the
@@ -44,9 +45,11 @@ not on `/` or `/api`.
 - **WHEN** a client requests `/api/v1`
 - **THEN** the system responds with HTTP 200
 - **AND** `data.resources` has an entry for each documented resource route group
-  (references, authorities, collections, schemas, taxa), each with an `href`
+  (references, authorities, collections, schemas, taxa, occurrences), each with an
+  `href`
 - **AND** `data.resources` has no entry for `specimens`, whose routes are hidden
   while its reads are stubbed (`api-description`)
+- **AND** `data.resources` has no entry for `identifications`
 
 #### Scenario: Version root links its description
 

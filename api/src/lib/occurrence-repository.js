@@ -1,6 +1,6 @@
 /**
  * Read repository for `occurrences` and, nested under each, its identifications
- * (occurrence-reads; openspec/changes/add-occurrence-reads/design.md, D2–D8).
+ * (occurrence-reads; openspec/changes/archive/2026-12-01-add-occurrence-reads/design.md, D2–D8).
  *
  * `occurrences` is, like `taxa`, a derived cache of typed columns
  * (rebuild_occurrences()) with no version chain and no write path, so it gets its

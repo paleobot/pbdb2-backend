@@ -23,7 +23,7 @@
  *
  * See openspec/changes/add-reference-shared-filters/design.md, D1–D6,
  * openspec/changes/add-reference-type-filters/design.md, D3 (`foldedEq`), and
- * openspec/changes/add-occurrence-reads/design.md, D8 (link filters).
+ * openspec/changes/archive/2026-12-01-add-occurrence-reads/design.md, D8 (link filters).
  */
 
 /** A leading DOI resolver URL or `doi:` label, removed from both sides of a `doi` match. */

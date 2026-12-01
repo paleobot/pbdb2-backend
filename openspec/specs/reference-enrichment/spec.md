@@ -27,19 +27,24 @@ Relationship enrichment SHALL be declared in one of two ways:
   named by the property's `x-storage` resolves the link, and the label is read from
   the codec's source.
 - **As data on the resource's descriptor**, for a resource with no payload source
-  (today only `taxa`): a map of output field name to a link declaration naming the
-  **target route group** and the column carrying the foreign key. A descriptor link
-  SHALL be single-valued; there is no join-table form. A multi-valued link is
-  declared in a payload source, as an array whose `items` are links. The system
-  SHALL resolve a target route group through a registry supplying that group's
-  backing table, its label source, and the label's name.
+  (`taxa`, `occurrences`): a map of output field name to a link declaration naming
+  the **target route group** and the column carrying the foreign key. The column
+  SHALL be on the resource's own row or on a row its repository joins one-to-one
+  with it (`occurrences`: the winning identification and the identified taxon), and
+  the link projection SHALL be correlated to that row. A descriptor link SHALL be
+  single-valued; there is no join-table form. A multi-valued link is declared in a
+  payload source, as an array whose `items` are links. The system SHALL resolve a
+  target route group through a registry supplying that group's backing table, its
+  label source, and the label's name.
 
 Either way, the target's route-group name SHALL be the single identifier used to
 derive the `href` base. For descriptor links it also selects the SQL source, so the
 two cannot drift apart. The registry SHALL contain `references` (backing table
 `refs`, label at JSONB payload key `title` in column `reference`), `authorities`
 (backing table `authorities`, label at JSONB payload key `citation` in column
-`authority`), and `taxa` (backing table `taxa`, label at plain column `name`).
+`authority`), `collections` (backing table `collections`, label at JSONB payload key
+`name` in column `collection`), and `taxa` (backing table `taxa`, label at plain
+column `name`).
 
 A resource that declares no links SHALL be read exactly as before, with no
 enrichment applied.
@@ -79,6 +84,18 @@ enrichment applied.
   group
 - **THEN** the link resolves against that same table
 - **AND** its `href` points into that same group
+
+#### Scenario: A link through a joined row
+
+- **WHEN** an occurrence is read
+- **THEN** `identification.reference` resolves from the winning identification's
+  `reference_id`, and `acceptedTaxon` from the identified taxon's `concept_permid`
+
+#### Scenario: A collection link
+
+- **WHEN** an occurrence is read
+- **THEN** `collection` carries the collection's `name`, its `permid`, and an
+  `href` into the `collections` group
 
 #### Scenario: A resource with no declared links is unenriched
 

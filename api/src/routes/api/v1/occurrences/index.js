@@ -1,6 +1,6 @@
 /**
  * The `occurrences` resource: read-only, like `taxa`
- * (occurrence-reads; openspec/changes/add-occurrence-reads/design.md).
+ * (occurrence-reads; openspec/changes/archive/2026-12-01-add-occurrence-reads/design.md).
  *
  * `occurrences` is a derived cache (rebuild_occurrences()) of the
  * `identifications` ledger: one row per live occurrence, naming the

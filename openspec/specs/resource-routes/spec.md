@@ -15,21 +15,29 @@ unrecognized query parameter is rejected rather than ignored.
 ### Requirement: Resource route groups
 
 The system SHALL provide route groups for `references`, `authorities`,
-`collections`, `specimens`, `schemas`, and `taxa` under the versioned API base
-path. Each route group SHALL be addressable by `permid`.
+`collections`, `specimens`, `schemas`, `taxa` and `occurrences` under the
+versioned API base path. Each route group SHALL be addressable by `permid`.
 
-Five groups expose full CRUD verb coverage; `taxa` is read-only. `schemas`
-returns an aggregate tree on single read; `taxa` returns a representation
-carrying its containing-taxa chain.
+Five groups expose full CRUD verb coverage; `taxa` and `occurrences` are
+read-only. `schemas` returns an aggregate tree on single read; `taxa` returns a
+representation carrying its containing-taxa chain; `occurrences` embeds its
+winning identification and serves every identification of an occurrence under
+`/occurrences/{permid}/identifications` (`occurrence-reads`).
 
 #### Scenario: Each resource group is mounted
 
-- **WHEN** a client requests the list endpoint of any of the six resources
+- **WHEN** a client requests the list endpoint of any of the seven resources
 - **THEN** the system responds with HTTP 200 in the standard envelope
 
 #### Scenario: Taxa is mounted as a read-only group
 
 - **WHEN** a client requests the `taxa` list endpoint
+- **THEN** the system responds with HTTP 200 in the standard envelope
+- **AND** the group exposes no write verbs
+
+#### Scenario: Occurrences is mounted as a read-only group
+
+- **WHEN** a client requests the `occurrences` list endpoint
 - **THEN** the system responds with HTTP 200 in the standard envelope
 - **AND** the group exposes no write verbs
 
@@ -666,10 +674,10 @@ single reads as well as list reads, so that parameter handling does not differ b
 endpoint shape.
 
 A parameter is recognized when it is one of the universal list parameters
-(`ids`, `limit`, `cursor`), a field filter the resource declares, or an
-expansion parameter the resource declares. A resource that declares no filters
-and no expansions therefore recognizes only the universal list parameters on its
-list endpoint, and none on its single read.
+(`ids`, `limit`, `cursor`), a field filter the resource declares, a link filter
+the resource declares, or an expansion parameter the resource declares. A
+resource that declares no filters and no expansions therefore recognizes only the
+universal list parameters on its list endpoint, and none on its single read.
 
 Each read route SHALL declare the parameters it recognizes as a querystring
 schema, and the system SHALL validate requests against that schema, so that the
@@ -688,12 +696,13 @@ response indistinguishable from a correct one — a misspelled filter returns an
 unfiltered list that reads as "everything matched", and a misspelled expansion
 returns an unexpanded record that reads as "there was nothing to expand".
 
-The same reasoning applies to field-filter *values*. A value outside the legal
-values that the resource's payload source declares for that field SHALL be
-rejected with HTTP 400 (see "Per-entity field filters"), because an empty result
-for a value that cannot exist reads as "nothing matched". Where the source
-declares no enum for the field, values remain opaque: a well-formed value that
-matches no stored value SHALL yield an empty result rather than an error.
+The same reasoning applies to filter *values*. A value outside the legal values
+that the resource's payload source declares for that field SHALL be rejected with
+HTTP 400 (see "Per-entity field filters"), and so SHALL a link-filter value that is
+not a permid of the filter's prefix (see "Per-entity link filters"), because an
+empty result for a value that cannot exist reads as "nothing matched". Where the
+source declares no enum for the field, values remain opaque: a well-formed value
+that matches no stored value SHALL yield an empty result rather than an error.
 
 #### Scenario: Unknown query parameter is rejected
 
@@ -709,8 +718,8 @@ matches no stored value SHALL yield an empty result rather than an error.
 
 #### Scenario: Declared parameters are accepted
 
-- **WHEN** a client sends a field filter or expansion parameter the resource
-  declares
+- **WHEN** a client sends a field filter, link filter or expansion parameter the
+  resource declares
 - **THEN** the request is not rejected for that parameter
 
 #### Scenario: A legal filter value matching nothing is not an error
@@ -741,3 +750,40 @@ matches no stored value SHALL yield an empty result rather than an error.
 - **WHEN** a client sends `?limit=5&limit=6`
 - **THEN** the system responds with HTTP 400 in the standard error shape
 
+### Requirement: Per-entity link filters
+
+The system SHALL support link filters declared per resource on its list endpoint.
+A link filter matches a
+foreign key the resource's row carries (a column, not a payload field) against one
+permid sent as the parameter's value. Its declaration SHALL name the permid prefix
+its value must carry, and the parameter's querystring schema SHALL enforce that
+prefix and the permid's form (`<PREFIX>-<digits>-<two digits>`). A value that fails
+it SHALL be rejected with HTTP 400 in the standard error shape, naming the
+parameter. The check digits SHALL NOT be verified: a well-formed permid that names
+nothing SHALL yield an empty result with HTTP 200.
+
+Link filters SHALL compose with field filters, with one another, with `ids` and with
+pagination (logical AND), and SHALL appear in the API description with the other
+parameters. A link-filter parameter present with an empty value SHALL be rejected
+with HTTP 400. `occurrences` declares `collection`, `taxon` and `withinTaxon`
+(`occurrence-reads`).
+
+#### Scenario: A link filter is declared and described
+
+- **WHEN** the description's `GET /api/v1/occurrences` operation is read
+- **THEN** it lists `collection`, `taxon` and `withinTaxon` as query parameters
+
+#### Scenario: Wrong prefix
+
+- **WHEN** a client sends a link filter whose value carries another prefix
+- **THEN** the system responds with HTTP 400 naming the parameter
+
+#### Scenario: Not a permid
+
+- **WHEN** a client sends `?collection=123`
+- **THEN** the system responds with HTTP 400 naming `collection`
+
+#### Scenario: Empty value
+
+- **WHEN** a client sends `?taxon=`
+- **THEN** the system responds with HTTP 400

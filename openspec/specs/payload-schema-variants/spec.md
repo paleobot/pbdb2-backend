@@ -294,7 +294,9 @@ normalization. A codec SHALL ignore the nested read-only fields it emitted on me
 A codec that cannot be computed from the payload alone SHALL declare a `sources` array. Each entry SHALL be
 `{ table: <qualified name>, key: <column>, value: <column> }`, naming a table to read and the two columns
 that form the mapping. It MAY carry `versioned: true` to declare that the table holds a succession lineage,
-and `payload: <column>` to name the table's jsonb column, from which link labels are read.
+and either `payload: <column>`, naming the table's jsonb column from which link labels are read as keys, or
+`labelColumns: true`, declaring that link labels are plain columns of the table (a derived table with no
+jsonb, such as `taxa`).
 `x-storage` SHALL NOT carry the lookup's table or columns: the annotation keeps the three forms the annotation
 vocabulary defines, and the codec is what knows its own source.
 
@@ -302,7 +304,7 @@ vocabulary defines, and the codec is what knows its own source.
 declared sources, with duplicates removed. For a property that carries `x-link`, or whose `items` carry it,
 the returned source SHALL carry `labels` listing that link's `label`. Duplicates SHALL be identified by
 `table`, `key` and `value`, and their `labels` lists SHALL be merged. A source carrying `labels` SHALL
-declare `payload`.
+declare `payload` or `labelColumns`, and SHALL NOT declare both.
 
 `codecKeyColumns(source)` SHALL return, per looked-up table, the `x-storage` columns whose values are that
 source's keys, so that a caller reading rows in batches can build its selection by following the annotations
@@ -340,10 +342,18 @@ the accepted values and the stored key would otherwise be free to drift apart.
 - **WHEN** `codecKeyColumns(collectionSource)` is called
 - **THEN** it returns no entry for `refs`, although `primaryReference` names `reference_id`, because `referenceLinks` reads `refs` through `additional_collection_refs` rows
 
+#### Scenario: A column-labelled source
+- **WHEN** `collectCodecSources(identificationSource)` is called
+- **THEN** it returns a `taxa` source carrying `labelColumns: true` and `labels: ["name"]`, and a `refs` source carrying `payload: "reference"` and `labels: ["title"]`
+
+#### Scenario: Both label forms declared
+- **WHEN** a codec source declares both `payload` and `labelColumns`
+- **THEN** source validation throws naming the codec
+
 ### Requirement: The codec context is loaded per selection and applied purely
 `loadCodecContext(pg, sources, selection, reuse)` SHALL return a `Map` from each source's table name to
 `{ byKey, byValue }` lookup maps, both populated from one read per source. The same read SHALL also populate:
-- `labels`, a `Map` from key to `{ <label>: <value> }`, when the source carries `labels`. Each label is read as `"<payload>"->>'<label>'` and left out when NULL;
+- `labels`, a `Map` from key to `{ <label>: <value> }`, when the source carries `labels`. Each label is read as `"<payload>"->>'<label>'`, or as the column `"<label>"` when the source declares `labelColumns`, and left out when NULL;
 - `removed`, a `Set` of the keys whose rows are soft-removed, when the source is `versioned`.
 
 A source declaring `versioned: true` SHALL be read with its superseded rows excluded, so that both `byKey` and
@@ -425,6 +435,10 @@ A codec SHALL throw, naming the codec and the unresolved value, when the context
 #### Scenario: Context absent entirely
 - **WHEN** `split` is called on a source whose codecs declare sources and no `ctx` is given
 - **THEN** it throws rather than silently dropping the property
+
+#### Scenario: Labels read from a column
+- **WHEN** the `taxa` source with `labelColumns: true` and `labels: ["name"]` is loaded for a page citing one taxon
+- **THEN** one query reads `"name"` as a column, and `labels` holds `{ name }` for that permid
 
 ### Requirement: `wgs84Point` codec
 The `wgs84Point` codec SHALL:
@@ -1089,3 +1103,77 @@ The `containingTaxa` chain is not part of the source: it is an expansion compose
 - **WHEN** `deriveVariant(taxonSource, 'db')` is derived
 - **THEN** it declares no properties
 
+### Requirement: `taxonPermid` codec
+The `taxonPermid` codec SHALL declare the source `{ table: "taxa", key: "permid", value: "permid", labelColumns: true }`
+and serve one property, read and emitted under `storage.property`, from a column holding a `TXN` permid
+(`identifications.taxon_permid`). Its `merge` SHALL emit:
+- nothing when the column is NULL, so the property is absent;
+- `{ permid }` plus the label `storage.link` names, when the context's `labels` holds one for that permid;
+- `{ permid }` alone when `taxa` has no row for the permid. This SHALL NOT throw: the column holds a root
+  name opinion's permid, which is not a foreign key to `taxa`, and a name opinion whose taxon was not derived
+  is data, not a broken invariant.
+
+Its `split` SHALL write the link's `permid` to the column unchanged, and nothing when the property is absent
+or `null`. It needs no lookup, since the column holds the permid itself; the column's foreign key to the permid
+registry and its `TXN` check are what refuse an unregistered or foreign permid. A write path that must also
+require a root `name_opinions` row adds that check there, not here.
+
+The API's `x-storage` selection for this codec SHALL restrict `taxa` by `permid` per page.
+
+#### Scenario: A resolved taxon
+- **WHEN** an identification whose `taxon_permid` has a `taxa` row named `Dielasma` is merged
+- **THEN** `taxon` is `{ permid, name: "Dielasma" }`
+
+#### Scenario: A taxon permid with no taxa row
+- **WHEN** an identification whose `taxon_permid` names a root name opinion with no `taxa` row is merged
+- **THEN** `taxon` is `{ permid }`, and nothing is thrown
+
+#### Scenario: No taxon
+- **WHEN** an identification with `taxon_permid` NULL is merged
+- **THEN** the merged payload has no `taxon` key
+
+#### Scenario: Split writes the permid
+- **WHEN** `split(identificationSource, { taxon: { permid: "TXN-38613-69", name: "Tyrannosaurus" } }, ctx)` is called
+- **THEN** the columns include `taxon_permid: "TXN-38613-69"`, and the label is ignored
+
+#### Scenario: The identification round trip
+- **WHEN** a stored identification is merged and its result split back
+- **THEN** `taxon_permid` and `reference_id` are reproduced, whether or not the taxon has a `taxa` row
+
+### Requirement: The occurrence source
+`payloadSchemas/occurrence.schema.js` SHALL export `occurrenceSource` (and `default`), the occurrence as the API
+reads it (`occurrence-reads`). It SHALL declare `readOnly: true` at its root, because `occurrences` is derived
+output with no write path, and its `db` variant is therefore an empty object. Its properties, in this order,
+SHALL be:
+
+- `permid`;
+- `collection`: `link({ target: "collections", label: "name" })`;
+- `reference`: `link({ target: "references", label: "title" })`;
+- `identification`: an object of `permid`, `href`, `name` (string or `null`), the four rank objects, `taxon`
+  (`link({ target: "taxa", label: "name" })`, or `null`) and `reference`
+  (`link({ target: "references", label: "title" })`). The rank objects SHALL be taken from
+  `identificationSource.properties.identification.properties`, so that their resolution enums have one
+  definition;
+- `acceptedTaxon`: `link({ target: "taxa", label: "name" })`, or `null`;
+- `plantOrgans`: the identification source's `plantOrgans` schema;
+- `abundance`: an object of `value` and `unit` (strings), or `null`;
+- `legacyIDs`: `{ oldpbdbID }`.
+
+Properties read from a column SHALL carry descriptive `x-storage` naming it. `occurrences` reads do not use
+`merge()`: the source describes the response, and the API's conformance tests keep it true.
+
+#### Scenario: The occurrence out variant describes an occurrence response
+- **WHEN** an occurrence single read's `data` is validated against `deriveVariant(occurrenceSource, 'out')`
+- **THEN** it is valid
+
+#### Scenario: The occurrence source stores nothing in jsonb
+- **WHEN** `deriveVariant(occurrenceSource, 'db')` is derived
+- **THEN** it declares no properties
+
+#### Scenario: Resolutions have one definition
+- **WHEN** the occurrence source's `identification.genus.resolution` enum is compared with the identification source's
+- **THEN** they are the same array
+
+#### Scenario: Writes are refused
+- **WHEN** `deriveVariant(occurrenceSource, 'in-create')` is requested
+- **THEN** it throws, as for every read-only source
