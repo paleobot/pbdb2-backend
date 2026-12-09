@@ -56,7 +56,7 @@ default set.
 #### Scenario: A name in the single read's default set changes nothing
 
 - **WHEN** a client reads a single taxon with and without `include=classification`
-- **THEN** both responses are HTTP 200 with the same body
+- **THEN** both responses are HTTP 200 with the same `data`
 
 #### Scenario: Single and list reads agree on a record's shape
 

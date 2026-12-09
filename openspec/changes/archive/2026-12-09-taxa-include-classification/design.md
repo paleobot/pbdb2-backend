@@ -57,9 +57,14 @@ The querystring schema declares `include` as
 `normalizeQuery` (the `preValidation` hook) splits a sent `include` on commas, trims each entry,
 drops empty entries and duplicates, and replaces the string with the array before Ajv runs. Ajv
 then enforces the names. `style: form, explode: false` is OpenAPI's description of `a,b` in one
-parameter. @fastify/swagger 9.9 copies `style` and `explode` from a querystring property into the
-parameter, so the document shows an array of enumerated names. The query Ajv must accept the two
-keywords; they are annotations, added as keywords the way `ANNOTATION_KEYWORDS` are.
+parameter. The query Ajv must accept the two keywords; they are annotations, added as keywords the
+way `ANNOTATION_KEYWORDS` are.
+
+*Found during apply:* @fastify/swagger 9.9 does not copy `style` and `explode` from a querystring
+property. It leaves them inside the parameter's `schema`, and copies the two only from the
+querystring schema as a whole, which would apply them to every parameter. The OpenAPI plugin's
+`transformObject` therefore lifts them from each parameter's `schema` onto the parameter
+(`liftParameterFields`).
 
 The repeated-parameter rule already lives in `normalizeQuery` and runs first, so
 `?include=a&include=b` is a 400 before any splitting.
@@ -87,6 +92,10 @@ A repository returns its default set plus whatever is requested:
 - `taxa` `readHead` always attaches it: `classification` is in the single read's default set, so
   the request is satisfied either way.
 
+The descriptor also marks a name `singleDefault`, but only so the single read's parameter
+description can say the name is already included (found during apply: the document needs to know).
+The route never adds defaults itself; `readHead` is what attaches them.
+
 That keeps the default sets where the cost decisions behind them were made (`taxa-repository.js`
 already explains why the single read always pays for the chain). A resource whose single read lacks
 one of its includes will honour the parameter in `readHead` the same way.
@@ -98,15 +107,17 @@ the repository, and there is only one resource to describe. Revisit when there a
 ### D3. The descriptor declares names; routes build their schemas from it
 
 The taxa descriptor's `expansions: { includeContainingTaxa: { type: 'boolean' } }` becomes
-`includes: ['classification']`. The `Expansion` typedef goes.
+`includes: { classification: { description, singleDefault: true } }`. The `Expansion` typedef is
+replaced by `Include`. (Planned as `includes: ['classification']`; a map holds each name's
+description and its `singleDefault` mark, which the parameter description needs.)
 
 - `listQuerySchema({ filters, source, includes })` adds `include` when `includes` is non-empty.
 - The fixed `SINGLE_QUERY_SCHEMA` becomes `singleQuerySchema({ includes })`. With no includes it is
   the same closed, empty schema, so every other single read still rejects every parameter.
 - `registerCrudRoutes` takes `includes` in place of `expansions` and gives it to both routes.
 
-Each include's description is the names joined with the description of the field it adds. Only
-taxa needs this, so the text lives with the declaration, not in a general registry.
+The `include` description lists each name with what it adds (from the declaration), then says
+which names the read always includes (a single read's `singleDefault` names; none on a list).
 
 ### D4. An include in CSV is a 400, as the old parameter was
 

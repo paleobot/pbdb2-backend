@@ -41,7 +41,11 @@ Every GET operation in the document SHALL list each query parameter the route ac
 bounds and, for a parameter whose field declares an inline `enum`, its legal values in order. Rules
 that span parameters or that the route enforces in code SHALL be stated in the parameter's
 `description`: `ids` cannot be combined with `limit` or `cursor`; `ids` holds at most 100 distinct
-permids; a `cursor` is opaque and is obtained from `links.next` / `links.prev`. A field filter's
+permids; a `cursor` is opaque and is obtained from `links.next` / `links.prev`. An `include` parameter
+(`resource-routes`, "Named includes") SHALL be documented as an array whose items enumerate the
+route's include names, serialized `style: form` with `explode: false` (one comma-separated value),
+and its description SHALL name what each include adds and which names are in the read's default
+include set. A field filter's
 description SHALL state how it matches (equality, the whole value, words contained, family names, a
 year or range) and what it ignores (case, accents, runs of whitespace, a DOI prefix); the
 `publicationYear` description SHALL state that both years of a range are included and the earlier
@@ -86,10 +90,18 @@ whole result.
 - **WHEN** the document's `GET /api/v1/references` operation is read
 - **THEN** `bookType` is a string with no `enum`
 
-#### Scenario: An expansion is discoverable
+#### Scenario: An include is discoverable
 
 - **WHEN** the document's `GET /api/v1/taxa` operation is read
-- **THEN** it lists `includeContainingTaxa` as a boolean
+- **THEN** it lists `include` as an array whose items enumerate exactly `classification`
+- **AND** the parameter has `style: form` and `explode: false`
+- **AND** it does not list `includeContainingTaxa`
+
+#### Scenario: A single read documents its include
+
+- **WHEN** the document's `GET /api/v1/taxa/{permid}` operation is read
+- **THEN** it lists `include` with the item enum `classification`
+- **AND** its description says `classification` is in the single read's default include set
 
 #### Scenario: A CSV list documents both formats
 
@@ -196,3 +208,4 @@ from a schema can never be dropped, coerced or blanked in a response.
 
 - **WHEN** a handler's result carries a field its response schema does not declare
 - **THEN** the field is present in the response body as the handler built it
+

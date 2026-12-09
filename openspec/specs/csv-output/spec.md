@@ -7,7 +7,6 @@ CSV output for the API's large list reads (`references`, `authorities`,
 it, columns fixed by each resource's `out` schema, the rules that flatten
 complex fields, RFC 4180 text encoding, whole-result streaming when no `limit`
 is sent, and the per-instance cap on concurrent unbounded exports.
-
 ## Requirements
 ### Requirement: CSV is selected by the Accept header
 
@@ -240,15 +239,6 @@ A CSV list read with `limit` SHALL return one page under the same bounds as a JS
 - **WHEN** a client requests a CSV list with `limit` above the maximum page size
 - **THEN** the system responds with HTTP 400 in the standard error shape
 
-### Requirement: Expansions are not available in CSV
-
-A CSV request that sets an expansion to true SHALL be rejected with HTTP 400 naming the parameter.
-
-#### Scenario: Containing taxa
-
-- **WHEN** a client sends `GET /api/v1/taxa?includeContainingTaxa=true` with `Accept: text/csv`
-- **THEN** the system responds with HTTP 400 naming `includeContainingTaxa`
-
 ### Requirement: Concurrent unbounded exports are capped
 
 Each API instance SHALL run at most `MAX_CONCURRENT_EXPORTS` unbounded exports at once, in any non-JSON format, defaulting to 4. A request beyond the cap SHALL be answered with HTTP 503 in the standard error shape and a `Retry-After` header. A slot SHALL be released when its response closes for any reason. Reads with `limit` or `ids` SHALL NOT count toward the cap.
@@ -277,4 +267,16 @@ A `HEAD` request selecting CSV SHALL respond with the same status and headers as
 - **WHEN** a client sends `HEAD /api/v1/taxa` with `Accept: text/csv`
 - **THEN** the response has status 200, a `text/csv` content type and no body
 - **AND** at most one batch query runs
+
+### Requirement: Includes are not available in CSV
+
+A CSV list request that sends `include` SHALL be rejected with HTTP 400 in the standard error shape,
+naming `include` and the requested name, before any record is read. Every include is rejected
+because none fits the CSV column model: `classification`'s `containingTaxa` is a recursive object,
+not an array.
+
+#### Scenario: Classification
+
+- **WHEN** a client sends `GET /api/v1/taxa?include=classification` with `Accept: text/csv`
+- **THEN** the system responds with HTTP 400 naming `include=classification`
 

@@ -13,12 +13,10 @@ treated differently on a single read than in a list.
 
 This capability covers the taxa representation, its read-only verb surface,
 dictionary flattening, the containing-taxa chain and its per-endpoint rules, and
-the `includeContainingTaxa` opt-in. The measurements behind these decisions are
+the `classification` include (`include=classification`) that adds it to a list. The measurements behind these decisions are
 in `docs/taxa-classification-reads.md`; the decisions themselves are in
 `openspec/changes/archive/*-add-taxa-reads/design.md`.
-
 ## Requirements
-
 ### Requirement: Taxa resource representation
 
 The system SHALL expose a `taxa` route group whose read representation carries
@@ -139,47 +137,44 @@ that is not its own concept is a different resource.
 
 ### Requirement: The chain is always present on single reads and opt-in on lists
 
-A single taxon read SHALL always carry its `containingTaxa` chain, with no
-parameter required and none available to suppress it.
+The `taxa` routes SHALL declare one include name, `classification`, whose content is the
+`containingTaxa` chain ("Named includes", `resource-routes`).
 
-A taxa list read SHALL omit `containingTaxa` from its items unless the request
-carries `includeContainingTaxa=true`. The parameter SHALL accept exactly `true`
-or `false`; any other value, including the parameter present with no value, SHALL
-be rejected with HTTP 400.
+A single taxon read's default include set SHALL be `{ classification }`: it SHALL always carry its
+`containingTaxa` chain, with no parameter required and none available to suppress it. The single
+read SHALL accept `include=classification`, which changes nothing.
 
-The parameter SHALL be accepted on a multi-entity `ids` read, which is a list and
-carries list semantics.
+A taxa list read's default include set SHALL be empty: its items SHALL omit `containingTaxa` unless
+the request carries `include=classification`. This SHALL apply to a multi-entity `ids` read, which
+is a list and carries list semantics.
 
 #### Scenario: List omits the chain by default
 
-- **WHEN** a client sends GET to the `taxa` list endpoint with no
-  `includeContainingTaxa` parameter
+- **WHEN** a client sends GET to the `taxa` list endpoint with no `include` parameter
 - **THEN** no list item carries a `containingTaxa` field
 
 #### Scenario: List includes the chain on request
 
-- **WHEN** a client sends GET to the `taxa` list endpoint with
-  `includeContainingTaxa=true`
+- **WHEN** a client sends GET to the `taxa` list endpoint with `include=classification`
 - **THEN** every list item carries its `containingTaxa` chain
 
-#### Scenario: The opt-in is accepted alongside ids
+#### Scenario: The include is accepted alongside ids
 
 - **WHEN** a client sends GET to the `taxa` list endpoint with both `ids` and
-  `includeContainingTaxa=true`
+  `include=classification`
 - **THEN** the system responds with HTTP 200
 - **AND** each returned taxon carries its `containingTaxa` chain
 
-#### Scenario: A non-boolean opt-in value is rejected
+#### Scenario: An unknown include name is rejected
 
-- **WHEN** a client sends `includeContainingTaxa` with a value other than `true`
-  or `false`, or with no value
+- **WHEN** a client sends GET to a `taxa` read with `include` naming anything other than
+  `classification`
 - **THEN** the system responds with HTTP 400 in the standard error shape
 
-#### Scenario: The single read ignores no parameter to suppress the chain
+#### Scenario: The single read always carries the chain
 
-- **WHEN** a client reads a single taxon
-- **THEN** `containingTaxa` is present regardless of any `includeContainingTaxa`
-  value the request carries
+- **WHEN** a client reads a single taxon, with or without `include=classification`
+- **THEN** `containingTaxa` is present
 
 ### Requirement: Taxa lists are paginated in `permid` order
 
@@ -211,3 +206,4 @@ and be rejected accordingly.
 - **WHEN** a client sends GET to the `taxa` list endpoint with a parameter naming
   a taxon attribute such as rank
 - **THEN** the system responds with HTTP 400 for an unrecognized parameter
+
