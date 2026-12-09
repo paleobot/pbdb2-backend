@@ -136,11 +136,27 @@ test('the old messages survive the move to schema validation', async () => {
   await badRequest('/api/v1/references?cursor=nope', '`cursor` is not a valid cursor; follow `links.next`/`links.prev`');
 });
 
-test('every single read, the schemas aggregate included, takes no query parameters', async () => {
-  for (const group of ['references', 'authorities', 'collections', 'schemas', 'taxa', 'specimens']) {
+test('every single read but taxa, the schemas aggregate included, takes no query parameters', async () => {
+  for (const group of ['references', 'authorities', 'collections', 'schemas', 'specimens']) {
     await badRequest(
       `/api/v1/${group}/x?bogus=1`,
       'Unrecognized query parameter: `bogus`. This resource accepts no query parameters',
     );
   }
+  // taxa declares an include, so its single read accepts `include` and nothing else.
+  await badRequest(
+    '/api/v1/taxa/x?bogus=1',
+    'Unrecognized query parameter: `bogus`. This resource accepts `include`',
+  );
+});
+
+test('a resource that declares no includes rejects include as unrecognized', async () => {
+  await badRequest(
+    '/api/v1/schemas?include=characters',
+    'Unrecognized query parameter: `include`. This resource accepts `ids`, `limit`, `cursor`',
+  );
+  await badRequest(
+    '/api/v1/schemas/x?include=characters',
+    'Unrecognized query parameter: `include`. This resource accepts no query parameters',
+  );
 });

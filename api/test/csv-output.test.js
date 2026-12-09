@@ -152,7 +152,7 @@ test('an ids read returns the found records with no Link and no accounting', asy
   assert.equal(res.headers.link, undefined);
 });
 
-test('errors stay JSON, an expansion is refused, and HEAD reads one batch', async (t) => {
+test('errors stay JSON, an include is refused, and HEAD reads one batch', async (t) => {
   const pg = fakePg(refs(MAX_LIMIT * 3));
   const app = build({ pg });
   t.after(() => app.close());
@@ -161,10 +161,10 @@ test('errors stay JSON, an expansion is refused, and HEAD reads one batch', asyn
   assert.equal(bad.statusCode, 400);
   assert.match(bad.headers['content-type'], /^application\/json/);
 
-  // No database for taxa: the expansion is refused before any read.
-  const expansion = await get(build(), '/api/v1/taxa?includeContainingTaxa=true');
-  assert.equal(expansion.statusCode, 400);
-  assert.match(expansion.json().error.message, /includeContainingTaxa/);
+  // No database for taxa: the include is refused before any read.
+  const include = await get(build(), '/api/v1/taxa?include=classification');
+  assert.equal(include.statusCode, 400);
+  assert.equal(include.json().error.message, '`include=classification` is not available as text/csv');
 
   const before = pg.calls.length;
   const head = await app.inject({ method: 'HEAD', url: '/api/v1/references', headers: CSV });

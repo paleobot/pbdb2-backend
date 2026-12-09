@@ -192,7 +192,7 @@ docs/                   design notes (e.g. response-envelope rationale)
   equality and schema validation ignore key order.
 - **Route schemas validate queries and document responses.** Every GET route
   declares a `querystring` schema built from its descriptor's `filters` and
-  `expansions` (`lib/query-schemas.js`) and, for documented resources, a 200
+  `includes` (`lib/query-schemas.js`) and, for documented resources, a 200
   `response` schema: the envelope (`plugins/envelope.js`) around a published
   component. Fastify validates querystrings with the backend's own
   `createAjv()` (2020-12; coercing, never stripping, all errors, no defaults);
@@ -210,6 +210,16 @@ docs/                   design notes (e.g. response-envelope rationale)
   `publicationCity` (`allWords`) and `bookType` (`eq`) on fields only some types
   allow. Those match on any type; their `note` (`allowedOn()`) names the types
   that allow the field. The text kinds use the `unaccent` extension (`db/02-core.sql`).
+- **Named includes:** a descriptor's `includes` (`{ name: { description, singleDefault? } }`)
+  declares names a read accepts as one comma-separated `include` (list and single read alike).
+  `normalizeQuery` splits it; the schema enumerates the names (an unknown, empty or repeated
+  `include` is a 400), and `collectIncludes` hands the repository a `Set`. Each read has a default
+  include set: a list's is empty; a single read's is what its repository's `readHead` always
+  attaches (`singleDefault` only documents it). Asking for a default name changes nothing.
+  Any include in CSV/RIS is a 400 (`lib/export.js`). The document lifts each parameter's `style`
+  and `explode` out of its schema (`liftParameterFields`, `plugins/openapi.js`). Only taxa declares
+  one: `classification` (the `containingTaxa` chain). Rules: `docs/api-design-backlog.md`,
+  "Including related resources".
 - **Strict query params:** an unrecognized query parameter is a **400** naming it,
   on single reads, lists and indexes alike. A filter *value* outside its field's
   inline enum in the payload source is also a 400 listing the legal values; a

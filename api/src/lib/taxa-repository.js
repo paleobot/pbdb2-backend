@@ -178,10 +178,16 @@ export function makeTaxaRepository({ pg }) {
      * One taxon by `permid`, or null when no row bears it. No version
      * resolution and no soft-removal predicate (see the module comment).
      *
-     * The chain is ALWAYS attached: a single read has exactly one object, so the
+     * The chain is ALWAYS attached: `classification` is in the single read's
+     * default include set, because a single read has exactly one object, so the
      * depth that makes chains expensive on a list costs one extra query here.
+     * `include=classification` is therefore satisfied without being consulted,
+     * and `taxa` declares no other include, so `includes` is not read.
+     *
+     * @param {string} permid
+     * @param {{ includes?: Set<string> }} [_opts]
      */
-    async readHead(permid) {
+    async readHead(permid, _opts) {
       const { rows } = await pg.query(`${select} WHERE t.permid = $1 LIMIT 1`, [permid]);
       if (rows.length === 0) return null;
 
@@ -205,9 +211,9 @@ export function makeTaxaRepository({ pg }) {
      *
      * @param {{ ids?: string[], fields?: object,
      *   page?: { limit?: number, cursor?: { permid: string, direction: 'next'|'prev' } },
-     *   expansions?: { includeContainingTaxa?: boolean } }} [criteria]
+     *   includes?: Set<string> }} [criteria]
      */
-    async readHeads({ ids, page, expansions } = {}) {
+    async readHeads({ ids, page, includes } = {}) {
       const predicates = [];
       const values = [];
 
@@ -238,9 +244,10 @@ export function makeTaxaRepository({ pg }) {
 
       const records = pageRows.map((row) => toTaxon(row, links));
 
-      // The chain is omitted from list items unless asked for: it is ~457 kB of
-      // mostly-duplicate text per 100-item page (measured, §6).
-      if (expansions?.includeContainingTaxa) {
+      // A list's default include set is empty, so the chain is omitted unless
+      // asked for: it is ~457 kB of mostly-duplicate text per 100-item page
+      // (measured, §6).
+      if (includes?.has('classification')) {
         await attachChains(
           records,
           pageRows.map((row) => row.classification_path),

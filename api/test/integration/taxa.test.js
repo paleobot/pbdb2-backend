@@ -256,21 +256,21 @@ test('the list paginates and omits the chain unless asked', async (t) => {
   const seen = [...first.data, ...second.data].map((r) => r.permid);
   assert.equal(new Set(seen).size, seen.length, 'no record appears on two pages');
 
-  const expanded = (
-    await app.inject({ method: 'GET', url: '/api/v1/taxa?limit=2&includeContainingTaxa=true' })
+  const included = (
+    await app.inject({ method: 'GET', url: '/api/v1/taxa?limit=2&include=classification' })
   ).json();
-  assertEnvelope('list', 'Taxon', expanded);
-  assert.ok('containingTaxa' in expanded.data[0]);
+  assertEnvelope('list', 'Taxon', included);
+  assert.ok('containingTaxa' in included.data[0]);
 });
 
-test('a multi-entity read reports missing ids and accepts the chain opt-in', async (t) => {
+test('a multi-entity read reports missing ids and accepts include=classification', async (t) => {
   if (!db.available) return t.skip(db.reason);
 
   const absent = await mintPermid(db.pool, 'TXN');
   const body = (
     await app.inject({
       method: 'GET',
-      url: `/api/v1/taxa?ids=${blumenbachii},${absent}&includeContainingTaxa=true`,
+      url: `/api/v1/taxa?ids=${blumenbachii},${absent}&include=classification`,
     })
   ).json();
 
@@ -278,6 +278,24 @@ test('a multi-entity read reports missing ids and accepts the chain opt-in', asy
   assert.deepEqual(body.meta.missing, [absent]);
   assert.equal(body.data.length, 1);
   assert.equal(flatten(body.data[0].containingTaxa).length, 3);
+});
+
+test('a single read and an ids read with include=classification return the same record', async (t) => {
+  if (!db.available) return t.skip(db.reason);
+
+  const single = (await app.inject({ method: 'GET', url: `/api/v1/taxa/${blumenbachii}` })).json();
+  const asked = (
+    await app.inject({ method: 'GET', url: `/api/v1/taxa/${blumenbachii}?include=classification` })
+  ).json();
+  const list = (
+    await app.inject({ method: 'GET', url: `/api/v1/taxa?ids=${blumenbachii}&include=classification` })
+  ).json();
+
+  assertEnvelope('single', 'Taxon', single);
+  assertEnvelope('list', 'Taxon', list);
+  assert.deepEqual(asked.data, single.data, 'the single read already includes classification');
+  assert.equal(list.data.length, 1);
+  assert.deepEqual(list.data[0], single.data);
 });
 
 test('write verbs are refused against a real database', async (t) => {

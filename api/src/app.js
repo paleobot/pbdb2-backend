@@ -118,7 +118,10 @@ export function build(opts = {}) {
   // `verbose` gives the error formatter each error's schema. Any other part (a
   // request body, once writes are real) gets no coercion: a body's "12" is a
   // client bug, not 12.
+  // `style` and `explode` are OpenAPI parameter annotations on an array
+  // parameter (`include`): @fastify/swagger copies them to the description.
   const queryAjv = createAjv({ coerceTypes: true, removeAdditional: false, useDefaults: false, verbose: true });
+  for (const keyword of ['style', 'explode']) queryAjv.addKeyword({ keyword });
   const bodyAjv = createAjv();
   app.setValidatorCompiler(({ schema, httpPart }) =>
     (httpPart === 'querystring' || httpPart === 'params' ? queryAjv : bodyAjv).compile(schema),

@@ -1,6 +1,6 @@
 import { hydrateSourceLinks } from './link-hydration.js';
-import { collectListFilters } from './list-filters.js';
-import { listQuerySchema, SINGLE_QUERY_SCHEMA, PERMID_PARAMS_SCHEMA } from './query-schemas.js';
+import { collectListFilters, collectIncludes } from './list-filters.js';
+import { listQuerySchema, singleQuerySchema, PERMID_PARAMS_SCHEMA } from './query-schemas.js';
 import { pageLinks } from './cursor.js';
 import { singleEnvelope, listEnvelope } from '../plugins/envelope.js';
 import { FORMATS, JSON_TYPE, negotiate } from './formats.js';
@@ -38,15 +38,15 @@ const HIDDEN = { hide: true };
  * @param {object} opts
  * @param {string} opts.type   resource type label used in meta.type
  * @param {(permid?: string) => object} opts.stub  builds a stub record
- * @param {{ readHead: (permid: string) => Promise<object|null>, readHeads: (criteria?: object) => Promise<{ records: object[], hasMore: boolean }> }} [opts.repository]
+ * @param {{ readHead: (permid: string, opts?: { includes?: Set<string> }) => Promise<object|null>, readHeads: (criteria?: object) => Promise<{ records: object[], hasMore: boolean }> }} [opts.repository]
  *   read repository; when omitted, reads use `stub`
  * @param {object} [opts.source]  annotated payload source; when present, its
  *   x-link properties and items get an `href`, and its inline enums are the
  *   legal values of filters on those fields
  * @param {Record<string, import('./resource-tables.js').FieldFilter>} [opts.filters]
  *   the descriptor's field filters: query params this resource's list accepts
- * @param {Record<string, { type: 'boolean' }>} [opts.expansions]
- *   declared expansion params this resource's list accepts
+ * @param {Record<string, import('./resource-tables.js').Include>} [opts.includes]
+ *   declared include names, accepted as `include` by the list and the single read
  * @param {string} [opts.component]  published schema (published-schemas.js) of
  *   one record, for the GET response schemas; omitted, they declare none
  * @param {boolean} [opts.hidden]  hide every route from the API description and
@@ -66,7 +66,7 @@ const HIDDEN = { hide: true };
 export function registerCrudRoutes(
   fastify,
   {
-    type, stub, repository, source, filters, expansions, component, hidden = false, readOnly = false,
+    type, stub, repository, source, filters, includes, component, hidden = false, readOnly = false,
     hydrate: customHydrate, formats = [], singleFormats = [], exportSource = source,
   },
 ) {
@@ -79,25 +79,27 @@ export function registerCrudRoutes(
     : (record) => record);
 
   const list = {
-    schema: listRouteSchema({ filters, source, expansions, component, hidden, formats }),
+    schema: listRouteSchema({ filters, source, includes, component, hidden, formats }),
     config: { formats },
   };
-  fastify.get('/', list, listReadHandler(fastify, { type, stub, repository, hydrate, filters, expansions, formats, exportSource }));
+  fastify.get('/', list, listReadHandler(fastify, { type, stub, repository, hydrate, filters, formats, exportSource }));
 
   // Single read. It takes no filters and no pagination, so its schema recognizes
-  // no query parameters — but it is validated on the same terms as a list, so
-  // strictness does not differ by endpoint shape. A format it offers serves the
-  // one record as that format's header and record (ris-output; design D3).
+  // only `include`, and only when the resource declares includes — but it is
+  // validated on the same terms as a list, so strictness does not differ by
+  // endpoint shape. The repository returns the read's default include set plus
+  // what was asked for. A format it offers serves the one record as that
+  // format's header and record (ris-output; design D3).
   const singleSerializers = buildSerializers(fastify, singleFormats, exportSource);
   const single = {
-    schema: singleRouteSchema({ component, hidden, formats: singleFormats }),
+    schema: singleRouteSchema({ component, hidden, formats: singleFormats, includes }),
     config: { formats: singleFormats },
   };
   fastify.get('/:permid', single, async (request, reply) => {
     const { permid } = request.params;
     let record;
     if (repository) {
-      record = await repository.readHead(permid);
+      record = await repository.readHead(permid, { includes: collectIncludes(request.query) });
       if (!record) throw fastify.httpErrors.notFound(`No ${type} with permid '${permid}'`);
     } else {
       record = stub(permid);
@@ -210,7 +212,7 @@ const formatContent = (formats) =>
  * and its 200 response, a page of `component` records, plus the text of each
  * non-JSON format it offers.
  */
-export function listRouteSchema({ filters, source, expansions, component, hidden = false, formats = [] }) {
+export function listRouteSchema({ filters, source, includes, component, hidden = false, formats = [] }) {
   const json = component ? listEnvelope({ $ref: `${component}#` }) : undefined;
   let response;
   if (json && formats.length > 0) {
@@ -227,17 +229,18 @@ export function listRouteSchema({ filters, source, expansions, component, hidden
     response = { 200: json };
   }
   return {
-    querystring: listQuerySchema({ filters, source, expansions }),
+    querystring: listQuerySchema({ filters, source, includes }),
     ...(response ? { response } : {}),
     ...(hidden ? HIDDEN : {}),
   };
 }
 
 /**
- * The schema of a single read: its `permid`, no query parameters, one
- * `component` record, plus the text of each non-JSON format it offers.
+ * The schema of a single read: its `permid`, `include` if the resource declares
+ * includes and no other query parameter, one `component` record, plus the text
+ * of each non-JSON format it offers.
  */
-export function singleRouteSchema({ component, hidden = false, formats = [] }) {
+export function singleRouteSchema({ component, hidden = false, formats = [], includes }) {
   const json = component ? singleEnvelope({ $ref: `${component}#` }) : undefined;
   let response;
   if (json && formats.length > 0) {
@@ -252,7 +255,7 @@ export function singleRouteSchema({ component, hidden = false, formats = [] }) {
   }
   return {
     params: PERMID_PARAMS_SCHEMA,
-    querystring: SINGLE_QUERY_SCHEMA,
+    querystring: singleQuerySchema({ includes }),
     ...(response ? { response } : {}),
     ...(hidden ? HIDDEN : {}),
   };
@@ -270,17 +273,17 @@ export function singleRouteSchema({ component, hidden = false, formats = [] }) {
  * @param {import('fastify').FastifyInstance} fastify
  * @param {{ type: string, stub: () => object,
  *   repository?: { readHeads: (criteria?: object) => Promise<{ records: object[], hasMore: boolean }> },
- *   hydrate: (record: object) => object, filters?: object, expansions?: object }} opts
+ *   hydrate: (record: object) => object, filters?: object }} opts
  */
 export function listReadHandler(
   fastify,
-  { type, stub, repository, hydrate, filters: filterDefs, expansions, formats = [], exportSource },
+  { type, stub, repository, hydrate, filters: filterDefs, formats = [], exportSource },
 ) {
   // Each offered format's serializer, built once: its columns come from the schema.
   const serializers = buildSerializers(fastify, formats, exportSource);
 
   return async function listRead(request, reply) {
-    const filters = collectListFilters(request.query, fastify.httpErrors, filterDefs, expansions);
+    const filters = collectListFilters(request.query, fastify.httpErrors, filterDefs);
 
     const mediaType = negotiate(request.headers.accept, formats);
     if (mediaType !== JSON_TYPE) {
@@ -301,7 +304,7 @@ export function listReadHandler(
             await repository.readHeads({
               ids: filters.ids,
               fields: filters.fields,
-              expansions: filters.expansions,
+              includes: filters.includes,
             })
           ).records
         : filters.ids.map((permid) => stub(permid));
@@ -333,7 +336,7 @@ export function listReadHandler(
     const page = await repository.readHeads({
       fields: filters.fields,
       page: filters.page,
-      expansions: filters.expansions,
+      includes: filters.includes,
     });
     page.records.forEach(hydrate);
     return reply.sendList(page.records, {

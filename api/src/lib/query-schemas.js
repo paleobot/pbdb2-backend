@@ -4,7 +4,7 @@
  * `preValidation` normalizer and an error formatter.
  *
  * A route's querystring schema is built from what the resource declares (its
- * descriptor's `filters` and `expansions`, and the payload source for a
+ * descriptor's `filters` and `includes`, and the payload source for a
  * filter's legal values), so the parameters the API description lists are the
  * parameters the route enforces. Fastify validates every request against it
  * with the backend's own Ajv (`createAjv`, configured in app.js): no stripping
@@ -56,9 +56,9 @@ const IDS_EXCLUDE = {
  *   schema and description, and a filter's `note` is appended to that description
  * @param {object} [opts.source]  the payload source, whose inline `enum` on an
  *   `eq` filter's field becomes the filter's legal values
- * @param {Record<string, { type: 'boolean' }>} [opts.expansions]  declared expansions
+ * @param {Record<string, import('./resource-tables.js').Include>} [opts.includes]  declared includes
  */
-export function listQuerySchema({ filters = {}, source, expansions = {} } = {}) {
+export function listQuerySchema({ filters = {}, source, includes = {} } = {}) {
   const properties = { ...UNIVERSAL_PROPERTIES };
   for (const [param, def] of Object.entries(filters)) {
     const kind = filterOp(def.op);
@@ -72,14 +72,51 @@ export function listQuerySchema({ filters = {}, source, expansions = {} } = {}) 
       description: def.note ? `${description} ${def.note}` : description,
     };
   }
-  for (const [param, def] of Object.entries(expansions)) {
-    properties[param] = { type: def.type, description: 'Opt-in response content: `true` or `false`.' };
-  }
+  if (Object.keys(includes).length > 0) properties.include = includeProperty(includes, 'list');
   return { type: 'object', properties, additionalProperties: false, dependentSchemas: IDS_EXCLUDE };
 }
 
-/** A single read declares no query parameters today, so it accepts none. */
+/** The querystring of a read that accepts no parameters (a single read with no includes, an index). */
 export const SINGLE_QUERY_SCHEMA = { type: 'object', properties: {}, additionalProperties: false };
+
+/**
+ * The querystring schema of a single read: `include` when the resource declares
+ * includes, otherwise none (resource-routes, "Named includes").
+ *
+ * @param {object} [opts]
+ * @param {Record<string, import('./resource-tables.js').Include>} [opts.includes]  declared includes
+ */
+export function singleQuerySchema({ includes = {} } = {}) {
+  if (Object.keys(includes).length === 0) return SINGLE_QUERY_SCHEMA;
+  return { type: 'object', properties: { include: includeProperty(includes, 'single') }, additionalProperties: false };
+}
+
+/**
+ * The `include` parameter: one comma-separated value, described as an array of
+ * the declared names (`style: form`, `explode: false`). `normalizeQuery` splits
+ * the value before Ajv sees it. The description says what each name adds and
+ * which names a read carries without being asked (its default include set): a
+ * list's is empty, a single read's is the names declared `singleDefault`.
+ *
+ * @param {Record<string, import('./resource-tables.js').Include>} includes
+ * @param {'list' | 'single'} read
+ */
+function includeProperty(includes, read) {
+  const names = Object.keys(includes);
+  const adds = names.map((name) => `\`${name}\`: ${includes[name].description}.`).join(' ');
+  const defaults = read === 'single' ? names.filter((name) => includes[name].singleDefault) : [];
+  const defaultText = defaults.length > 0
+    ? `This read always includes \`${defaults.join('`, `')}\`, so asking for ${defaults.length > 1 ? 'them' : 'it'} changes nothing.`
+    : 'Nothing is included unless named here.';
+  return {
+    type: 'array',
+    items: { enum: names },
+    minItems: 1,
+    style: 'form',
+    explode: false,
+    description: `Comma-separated names of content to add to each record. ${adds} ${defaultText}`,
+  };
+}
 
 /** The `:permid` path parameter of a single read. */
 export const PERMID_PARAMS_SCHEMA = {
@@ -98,6 +135,9 @@ export const PERMID_PARAMS_SCHEMA = {
  * - Every value is trimmed, so `publicationType= standalone book ` matches.
  * - An integer parameter must be a bare digit string: Ajv's coercion goes
  *   through `Number`, which accepts `1e3`, `0x10` and `1.0`.
+ * - An array parameter (`include`) is one comma-separated value: it is split,
+ *   each entry trimmed, and empty entries and repeats dropped, so Ajv checks
+ *   each name against the declared ones.
  */
 export async function normalizeQuery(request) {
   const properties = request.routeOptions.schema?.querystring?.properties;
@@ -116,7 +156,9 @@ export async function normalizeQuery(request) {
     if (properties[param].type === 'integer' && !/^\d+$/.test(trimmed)) {
       throw httpErrors.badRequest(`\`${param}\` must be a positive integer`);
     }
-    request.query[param] = trimmed;
+    request.query[param] = properties[param].type === 'array'
+      ? [...new Set(trimmed.split(',').map((entry) => entry.trim()).filter(Boolean))]
+      : trimmed;
   }
 }
 
@@ -133,8 +175,13 @@ function messageFor(error) {
   const param = paramOf(error);
   switch (error.keyword) {
     case 'enum':
+      // An item of an array parameter (`/include/0`): name the value, since a list may hold several.
+      if (error.instancePath.split('/').length > 2) {
+        return `\`${param}\` has an unknown name \`${error.data}\`; this route accepts: \`${error.params.allowedValues.join('`, `')}\``;
+      }
       return `\`${param}\` must be one of: ${error.params.allowedValues.join(', ')}`;
     case 'minLength':
+    case 'minItems':
       return `\`${param}\` must have a value`;
     case 'pattern':
       if (param === 'ids') return '`ids` must contain at least one id';
@@ -142,7 +189,6 @@ function messageFor(error) {
     case 'maximum':
       return `\`${param}\` accepts at most ${error.params.limit}`;
     case 'type':
-      if (error.params.type === 'boolean') return `\`${param}\` must be exactly \`true\` or \`false\``;
       if (error.params.type === 'integer') return `\`${param}\` must be a positive integer`;
       return `\`${param}\` must be a ${error.params.type}`;
     case 'minimum':
@@ -190,7 +236,7 @@ export function formatQueryErrors(httpErrors, errors, dataVar) {
   // an empty value is reported as empty, not as outside the enum.
   const param = paramOf(errors.find((e) => !PAGINATION.includes(paramOf(e))) ?? errors[0]);
   const own = errors.filter((e) => paramOf(e) === param);
-  const first = own.find((e) => e.keyword === 'minLength' || e.keyword === 'pattern') ?? own[0];
+  const first = own.find((e) => ['minLength', 'minItems', 'pattern'].includes(e.keyword)) ?? own[0];
   if (dataVar !== 'querystring' || !first.instancePath) {
     return httpErrors.badRequest(`${dataVar}${first.instancePath} ${first.message}`);
   }

@@ -30,6 +30,33 @@ import { NODE_DATA } from './discovery.js';
  * hidden, and the logo is shown at 80px rather than the plugin's 40.
  */
 
+/** OpenAPI parameter fields a querystring property carries, which belong on the parameter. */
+const PARAMETER_FIELDS = ['style', 'explode'];
+
+/**
+ * Move each parameter's `style` and `explode` from its schema onto the
+ * parameter. A querystring property declares them (`include`: one
+ * comma-separated value, `style: form`, `explode: false`), but
+ * @fastify/swagger leaves a property's keywords in its `schema` and copies these
+ * two only from the querystring schema as a whole, which would apply them to
+ * every parameter. Mutates and returns the document.
+ */
+export function liftParameterFields(document) {
+  for (const operations of Object.values(document.paths ?? {})) {
+    for (const operation of Object.values(operations)) {
+      for (const parameter of operation.parameters ?? []) {
+        for (const field of PARAMETER_FIELDS) {
+          if (parameter.schema && field in parameter.schema) {
+            parameter[field] = parameter.schema[field];
+            delete parameter.schema[field];
+          }
+        }
+      }
+    }
+  }
+  return document;
+}
+
 const VERSION = '/api/v1';
 const ASSETS = new URL('../../assets/', import.meta.url);
 
@@ -57,6 +84,7 @@ export default fp(
       refResolver: {
         buildLocalReference: (json, _baseUri, _fragment, i) => json.$id || `def-${i}`,
       },
+      transformObject: ({ openapiObject }) => liftParameterFields(openapiObject),
     });
 
     await fastify.register(swaggerUi, {

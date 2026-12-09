@@ -188,35 +188,35 @@ test('the list omits the chain by default and includes it on request', async (t)
   assertEnvelope('list', 'Taxon', bare);
   assert.ok(!('containingTaxa' in bare.data[0]), 'omitted by default — ~457 kB per page');
 
-  const expanded = (
-    await app.inject({ method: 'GET', url: '/api/v1/taxa?includeContainingTaxa=true' })
+  const included = (
+    await app.inject({ method: 'GET', url: '/api/v1/taxa?include=classification' })
   ).json();
-  assertEnvelope('list', 'Taxon', expanded);
-  assert.equal(expanded.data[0].containingTaxa.name, 'Calymene');
-  assert.equal(expanded.data[0].containingTaxa.href, `${BASE}/api/v1/taxa/${PARENT}`);
+  assertEnvelope('list', 'Taxon', included);
+  assert.equal(included.data[0].containingTaxa.name, 'Calymene');
+  assert.equal(included.data[0].containingTaxa.href, `${BASE}/api/v1/taxa/${PARENT}`);
 });
 
-test('includeContainingTaxa=false is accepted and omits the chain', async (t) => {
+test('whitespace, empty entries and a repeated name in include are ignored', async (t) => {
   const app = build({ pg: fakeTaxaPg() });
   t.after(() => app.close());
 
   const res = await app.inject({
     method: 'GET',
-    url: '/api/v1/taxa?includeContainingTaxa=false',
+    url: '/api/v1/taxa?include=%20classification%20,,classification',
   });
   assert.equal(res.statusCode, 200);
-  assert.ok(!('containingTaxa' in res.json().data[0]));
+  assert.equal(res.json().data[0].containingTaxa.name, 'Calymene');
 });
 
-test('the chain opt-in is accepted alongside ids', async (t) => {
+test('the classification include is accepted alongside ids', async (t) => {
   const app = build({ pg: fakeTaxaPg() });
   t.after(() => app.close());
 
   // Unlike limit/cursor, which `ids` rejects: a multi-entity read is a list and
-  // carries list semantics, so it opts into the same expansions.
+  // carries list semantics, so it accepts the same includes.
   const res = await app.inject({
     method: 'GET',
-    url: `/api/v1/taxa?ids=${OWN_CONCEPT}&includeContainingTaxa=true`,
+    url: `/api/v1/taxa?ids=${OWN_CONCEPT}&include=classification`,
   });
   assert.equal(res.statusCode, 200);
 
@@ -226,28 +226,72 @@ test('the chain opt-in is accepted alongside ids', async (t) => {
   assert.equal(body.data[0].containingTaxa.name, 'Calymene');
 });
 
-test('a non-boolean chain opt-in is rejected', async (t) => {
+test('an unknown include name is rejected, naming it and the accepted ones', async (t) => {
   const app = build({ pg: fakeTaxaPg() });
   t.after(() => app.close());
 
-  for (const value of ['ture', '1', 'yes', 'TRUE', '']) {
-    const res = await app.inject({
-      method: 'GET',
-      url: `/api/v1/taxa?includeContainingTaxa=${value}`,
-    });
-    assert.equal(res.statusCode, 400, `\`${value}\` must be rejected`);
-    assert.match(res.json().error.message, /true.*false/);
+  for (const url of ['/api/v1/taxa?include=synonyms', `/api/v1/taxa/${OWN_CONCEPT}?include=classification,synonyms`]) {
+    const res = await app.inject({ method: 'GET', url });
+    assert.equal(res.statusCode, 400, url);
+    assert.equal(
+      res.json().error.message,
+      '`include` has an unknown name `synonyms`; this route accepts: `classification`',
+    );
   }
 });
 
-test('the bare valueless chain opt-in is rejected', async (t) => {
+test('an include with no name, or sent twice, is rejected', async (t) => {
   const app = build({ pg: fakeTaxaPg() });
   t.after(() => app.close());
 
-  // Genuinely ambiguous — presence as truth, or an empty value? Stating it beats
-  // resolving it in a direction the client did not choose.
-  const res = await app.inject({ method: 'GET', url: '/api/v1/taxa?includeContainingTaxa' });
+  for (const query of ['include=', 'include=,', 'include=%20', 'include']) {
+    const res = await app.inject({ method: 'GET', url: `/api/v1/taxa?${query}` });
+    assert.equal(res.statusCode, 400, query);
+    assert.equal(res.json().error.message, '`include` must have a value');
+  }
+
+  const repeated = await app.inject({
+    method: 'GET',
+    url: '/api/v1/taxa?include=classification&include=classification',
+  });
+  assert.equal(repeated.statusCode, 400);
+  assert.equal(repeated.json().error.message, '`include` must be sent once, with a single value');
+});
+
+test('the retired includeContainingTaxa is an unrecognized parameter that points at include', async (t) => {
+  const app = build({ pg: fakeTaxaPg() });
+  t.after(() => app.close());
+
+  const res = await app.inject({ method: 'GET', url: '/api/v1/taxa?includeContainingTaxa=true' });
   assert.equal(res.statusCode, 400);
+  assert.equal(
+    res.json().error.message,
+    'Unrecognized query parameter: `includeContainingTaxa`. This resource accepts `ids`, `limit`, `cursor`, `include`',
+  );
+});
+
+test('the single read carries the chain by default, and include=classification changes nothing', async (t) => {
+  const app = build({ pg: fakeTaxaPg() });
+  t.after(() => app.close());
+
+  const plain = await app.inject({ method: 'GET', url: `/api/v1/taxa/${OWN_CONCEPT}` });
+  const asked = await app.inject({ method: 'GET', url: `/api/v1/taxa/${OWN_CONCEPT}?include=classification` });
+  assert.equal(asked.statusCode, 200);
+  assert.equal(plain.json().data.containingTaxa.name, 'Calymene');
+  // `links.self` echoes the request, so only the record is compared.
+  assert.deepEqual(asked.json().data, plain.json().data);
+});
+
+test('a single read and an ids read with include=classification return the same record', async (t) => {
+  const app = build({ pg: fakeTaxaPg() });
+  t.after(() => app.close());
+
+  const single = (await app.inject({ method: 'GET', url: `/api/v1/taxa/${OWN_CONCEPT}` })).json();
+  const list = (
+    await app.inject({ method: 'GET', url: `/api/v1/taxa?ids=${OWN_CONCEPT}&include=classification` })
+  ).json();
+  assert.equal(list.data.length, 1);
+  assert.deepEqual(list.data[0], single.data);
 });
 
 test('a root taxon has a null chain', async (t) => {

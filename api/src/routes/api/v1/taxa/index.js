@@ -53,7 +53,7 @@ export default async function taxa(fastify) {
     type: TYPE,
     readOnly: true,
     repository,
-    expansions: descriptor.expansions,
+    includes: descriptor.includes,
     component: 'Taxon',
     hydrate,
     // CSV columns come from the read-only taxon source, which describes this

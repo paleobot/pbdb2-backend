@@ -47,14 +47,17 @@
  *   table to its parent is a fact about tables, so it lives here, not in the source.
  * @property {Record<string, LinkDeclaration>} [links]      declared link enrichment (output field → link)
  * @property {Record<string, FieldFilter>}     [filters]    declared field and link filters (param → match spec)
- * @property {Record<string, Expansion>}       [expansions] declared expansion params (param → spec)
+ * @property {Record<string, Include>}         [includes]   declared include names (name → spec);
+ *   a read accepts them as `include=<name>,…` (resource-routes, "Named includes")
  *
  * @typedef {object} ChildTable
  * @property {string} table  child table name (e.g. 'additional_collection_refs')
  * @property {string} fk     its column holding the parent row's id (e.g. 'collection_id')
  *
- * @typedef {object} Expansion
- * @property {'boolean'} type  parameter kind — only booleans today
+ * @typedef {object} Include
+ * @property {string} description  what the include adds to each record, for the parameter's description
+ * @property {boolean} [singleDefault]  the single read carries it without being asked (its default
+ *   include set). Documentation only: the repository's `readHead` is what attaches it.
  */
 
 import { authoritySource } from '../../../payloadSchemas/authority.schema.js';
@@ -201,7 +204,14 @@ export const RESOURCE_DESCRIPTORS = {
   taxa: {
     table: 'taxa',
     readOnly: true,
-    expansions: { includeContainingTaxa: { type: 'boolean' } },
+    // The chain is costly on a list (~457 kB of mostly-duplicate text per page of
+    // 100) and cheap on a single read, so only the single read carries it by default.
+    includes: {
+      classification: {
+        description: 'the containing taxa, as `containingTaxa`, immediate container first',
+        singleDefault: true,
+      },
+    },
     links: {
       authority: { target: 'authorities', on: 'id', via: 'authority_id' },
       // Self-referential: a taxon's accepted name is the row for its concept.

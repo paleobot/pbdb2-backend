@@ -45,7 +45,8 @@ header and save the result.
 - **A dropped connection means an incomplete file.** If the server fails partway through, the
   connection is aborted rather than the file ending early. Check that your client reports transfer
   errors.
-- **`includeContainingTaxa` is not available in CSV**, and is a 400.
+- **`include` is not available in CSV**, and is a 400. The only include today, `classification` on
+  taxa, adds a nested chain of containing taxa, which has no column form.
 
 The file is UTF-8 with no byte order mark, has one header line, and follows RFC 4180: CRLF line
 ends, and fields quoted when they contain a comma, quote or line break. Line breaks inside comments

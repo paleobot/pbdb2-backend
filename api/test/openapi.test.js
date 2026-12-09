@@ -60,7 +60,7 @@ test('its paths are exactly the GET operations discovery reaches, single reads i
   assert.equal(Object.keys(doc.paths).some((p) => p.includes('specimens')), false);
 });
 
-test('a list documents its filters and bounds; an expansion is a boolean', () => {
+test('a list documents its filters and bounds', () => {
   const params = Object.fromEntries(doc.paths['/api/v1/references'].get.parameters.map((p) => [p.name, p]));
   assert.deepEqual(Object.keys(params), [
     'ids', 'limit', 'cursor', 'publicationType', 'doi', 'title', 'authors', 'firstAuthor', 'publicationYear',
@@ -73,9 +73,27 @@ test('a list documents its filters and bounds; an expansion is a boolean', () =>
   assert.match(params.ids.description, /100/);
   assert.match(params.ids.description, /`limit` or `cursor`/);
   assert.match(params.cursor.description, /links\.next/);
+});
 
-  const taxa = doc.paths['/api/v1/taxa'].get.parameters.find((p) => p.name === 'includeContainingTaxa');
-  assert.equal(taxa.schema.type, 'boolean');
+test('an include is documented as a comma-separated array of its names, on the list and the single read', () => {
+  const list = doc.paths['/api/v1/taxa'].get.parameters;
+  const single = doc.paths['/api/v1/taxa/{permid}'].get.parameters;
+  for (const params of [list, single]) {
+    const include = params.find((p) => p.name === 'include');
+    assert.equal(include.in, 'query');
+    assert.equal(include.style, 'form');
+    assert.equal(include.explode, false);
+    assert.equal(include.schema.type, 'array');
+    assert.deepEqual(include.schema.items.enum, ['classification']);
+    assert.equal(params.some((p) => p.name === 'includeContainingTaxa'), false);
+  }
+  const description = (params) => params.find((p) => p.name === 'include').description;
+  assert.match(description(single), /always includes `classification`/);
+  assert.doesNotMatch(description(list), /always includes/);
+
+  // A resource that declares no includes documents no `include`.
+  assert.equal(doc.paths['/api/v1/schemas'].get.parameters.some((p) => p.name === 'include'), false);
+  assert.equal(doc.paths['/api/v1/schemas/{permid}'].get.parameters?.some((p) => p.name === 'include') ?? false, false);
 });
 
 const RIS = 'application/x-research-info-systems';

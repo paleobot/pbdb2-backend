@@ -41,9 +41,12 @@ const RETRY_AFTER = 30;
 export async function sendExport(fastify, request, reply, { mediaType, serializer, filters, repository, stub, hydrate }) {
   const format = FORMATS[mediaType];
 
-  const expansion = Object.entries(filters.expansions ?? {}).find(([, on]) => on);
-  if (expansion) {
-    throw fastify.httpErrors.badRequest(`\`${expansion[0]}\` is not available as ${mediaType}`);
+  // No include fits a non-JSON format yet (`classification` is a recursive
+  // object, not CSV columns), so any include is refused before anything is read.
+  // A per-include flag waits for the first include that does fit (design D4).
+  const [include] = filters.includes ?? [];
+  if (include) {
+    throw fastify.httpErrors.badRequest(`\`include=${include}\` is not available as ${mediaType}`);
   }
 
   const bounded = filters.ids || 'limit' in request.query || !repository;
