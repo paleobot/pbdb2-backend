@@ -148,7 +148,8 @@ non-removed schema head SHALL respond with HTTP 404. Write handling for the
 nested characters and states remains out of scope.
 
 The schema part of the aggregate SHALL be the same record the `schemas` list
-returns for that schema, and every character and state in it SHALL carry the
+returns for that schema under the same include set ("Named includes"; the single
+read's default set is `{ primaryReference }`), and every character and state in it SHALL carry the
 fields its payload source declares, including a state's `quantitative`
 (`data-access`, "Schema aggregate tree read").
 
@@ -158,6 +159,12 @@ fields its payload source declares, including a state's `quantitative`
   non-removed head
 - **THEN** `data` contains the schema together with its nested characters and
   states, drawn from PostgreSQL
+
+#### Scenario: The schema part matches the list under the same include set
+
+- **WHEN** a client reads a schema with `GET /api/v1/schemas/{permid}` and with
+  `GET /api/v1/schemas?ids={permid}&include=primaryReference`
+- **THEN** the single read's `data`, without `characters`, equals the list's one item
 
 #### Scenario: Reading a missing schema
 
@@ -863,7 +870,14 @@ default set.
 
 #### Scenario: A route with no includes rejects the parameter
 
+- **WHEN** a client sends `include=primaryReference` to `GET /api/v1/references` or
+  `GET /api/v1/references/{permid}`
+- **THEN** the system responds with HTTP 400 naming `include` as unrecognized
+
+#### Scenario: The schema tree is not an include
+
 - **WHEN** a client sends `include=characters` to `GET /api/v1/schemas` or
   `GET /api/v1/schemas/{permid}`
-- **THEN** the system responds with HTTP 400 naming `include` as unrecognized
+- **THEN** the system responds with HTTP 400 in the standard error shape
+- **AND** the error names `characters` and lists `additionalReferences` and `primaryReference`
 

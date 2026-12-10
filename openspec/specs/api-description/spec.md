@@ -110,6 +110,14 @@ whole result.
 - **THEN** each lists `include` with the item enum `reference`
 - **AND** only the single read's description says `reference` is in its default include set
 
+#### Scenario: Collections and schemas document the reference includes
+
+- **WHEN** the document's `GET /api/v1/collections`, `GET /api/v1/collections/{permid}`,
+  `GET /api/v1/schemas` and `GET /api/v1/schemas/{permid}` operations are read
+- **THEN** each lists `include` with the item enum `primaryReference`, `additionalReferences`
+- **AND** only the single reads' descriptions say `primaryReference` is in their default include
+  set
+
 #### Scenario: A CSV list documents both formats
 
 - **WHEN** the document's `GET /api/v1/collections` operation is read
