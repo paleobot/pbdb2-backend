@@ -21,8 +21,11 @@
  * A link whose include is in the request's include set is EXPANDED: instead of
  * its permid and label, it gives every column of its target's `out` variant under
  * the link's path (`reference.permid`, `reference.title`, `reference.authors.familyName`,
- * …), by these same rules. The columns then depend on the include set, still never
- * on the rows.
+ * …), by these same rules. An array of links expands the same way, as an array of
+ * objects: one column per target column, elements joined with `|` and arrays inside
+ * an element with `;` (`additionalReferences.authors.familyName` is
+ * `Smith;Jones|Lee`). The columns then depend on the include set, still never on
+ * the rows.
  */
 
 import { deriveVariant } from '../../../payloadSchemas/lib/variants.js';
@@ -39,8 +42,8 @@ const isArray = (schema) => typesOf(schema).includes('array');
  * The columns of `source`, in schema order.
  *
  * @param {object} source  annotated payload source
- * @param {{ expand?: Record<string, object> }} [opts]  links to expand: the link's
- *   dotted path → its target's annotated payload source
+ * @param {{ expand?: Record<string, object> }} [opts]  links to expand, single or
+ *   arrays of links: the field's dotted path → its target's annotated payload source
  * @returns {{ name: string, path: string[] }[]}
  */
 export function csvColumns(source, { expand = {} } = {}) {
@@ -53,9 +56,9 @@ function walk(schema, path, depth, columns, expand = {}) {
   for (const [name, prop] of Object.entries(schema.properties ?? {})) {
     if (name === 'href') continue;
     const at = [...path, name];
-    const target = prop['x-link'] && expand[at.join('.')];
+    const target = expand[at.join('.')];
 
-    if (target) {
+    if (prop['x-link'] && target) {
       walk(deriveVariant(target, 'out'), at, depth, columns);
     } else if (prop['x-link']) {
       columns.push(column([...at, 'permid']));
@@ -65,7 +68,8 @@ function walk(schema, path, depth, columns, expand = {}) {
         throw new Error(`CSV supports arrays nested ${SEPARATORS.length} deep; ${at.join('.')} is deeper`);
       }
       const items = prop.items ?? {};
-      if (items['x-link']) columns.push(column([...at, ARRAY, 'permid']));
+      if (items['x-link'] && target) walk(deriveVariant(target, 'out'), [...at, ARRAY], depth + 1, columns);
+      else if (items['x-link']) columns.push(column([...at, ARRAY, 'permid']));
       else if (items.properties) walk(items, [...at, ARRAY], depth + 1, columns, expand);
       else columns.push(column([...at, ARRAY]));
     } else if (prop.properties) {

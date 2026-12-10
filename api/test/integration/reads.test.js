@@ -10,6 +10,7 @@ import {
   setupTestDb,
   seedPerson,
   mintPermid,
+  mintPermids,
   insertRef,
   insertAuthority,
   insertCollection,
@@ -354,6 +355,124 @@ test('a page citing more than 100 references fills every one, in one read', asyn
     assertAuthorityContract(item);
     assert.equal(item.reference.publicationType, 'journal article', item.permid);
   }
+  assert.equal(pg.texts.filter((text) => text.includes('"reference" AS payload FROM "refs"')).length, 1);
+});
+
+// --- reference includes on collections and schemas -------------------------
+
+test('collection reference includes fill with the references-route record', async (t) => {
+  if (!ctx.available) return t.skip(ctx.reason);
+
+  const mint = () => mintPermid(ctx.pool, 'REF');
+  const primary = await insertRef(ctx.pool, { permid: await mint(), personId, reference: journalArticle(501) });
+  const other = await insertRef(ctx.pool, { permid: await mint(), personId, reference: journalArticle(502) });
+  const gone = await insertRef(ctx.pool, { permid: await mint(), personId, reference: journalArticle(503), removed: true });
+  const collection = (name) => ({ name, location: { toponym: { administrativeArea: { admin0: 'US' } }, scale: 'outcrop' } });
+  const colPermid = await mintPermid(ctx.pool, 'COL');
+  const col = await insertCollection(ctx.pool, { permid: colPermid, personId, collection: collection('Included A'), referenceId: primary.id });
+  // The primary repeated among the child rows (as migrated), and a removed reference.
+  for (const ref of [primary, other, gone]) {
+    await insertAdditionalCollectionRef(ctx.pool, { collectionId: col.id, referenceId: ref.id, personId });
+  }
+  const orphanPermid = await mintPermid(ctx.pool, 'COL');
+  await insertCollection(ctx.pool, { permid: orphanPermid, personId, collection: collection('Included B'), referenceId: gone.id });
+
+  const app = build({ pg: ctx.pool });
+  t.after(() => app.close());
+  const get = async (url) => (await app.inject({ method: 'GET', url })).json();
+  const href = (permid) => `${BASE}/api/v1/references/${permid}`;
+  const target = async (ref) => ({ ...(await get(`/api/v1/references/${ref.permid}`)).data, href: href(ref.permid) });
+  const [fullPrimary, fullOther] = [await target(primary), await target(other)];
+  const stub = (ref, n) => ({ permid: ref.permid, title: `Included reference ${n}`, href: href(ref.permid) });
+
+  // The list: stubs by default; each include fills its own field.
+  const [plain] = (await get(`/api/v1/collections?ids=${colPermid}`)).data;
+  assert.deepEqual(plain.primaryReference, stub(primary, 501));
+  assert.deepEqual(plain.additionalReferences, [stub(primary, 501), stub(other, 502)], 'the removed one is omitted');
+
+  const both = (await get(`/api/v1/collections?ids=${colPermid},${orphanPermid}&include=primaryReference,additionalReferences`)).data;
+  for (const item of both) assertCollectionContract(item);
+  const filled = both.find((c) => c.permid === colPermid);
+  assert.deepEqual(filled.primaryReference, fullPrimary);
+  assert.deepEqual(filled.additionalReferences, [fullPrimary, fullOther], 'the repeated primary is filled too; order kept');
+  assert.ok('legacyIDs' in filled.primaryReference);
+  const orphan = both.find((c) => c.permid === orphanPermid);
+  assert.equal(orphan.primaryReference, null, 'a removed primary stays null');
+  assert.deepEqual(orphan.additionalReferences, []);
+
+  // The single read: the primary by default, equal to the ids read with it.
+  const [withPrimary] = (await get(`/api/v1/collections?ids=${colPermid}&include=primaryReference`)).data;
+  for (const url of [`/api/v1/collections/${colPermid}`, `/api/v1/collections/${colPermid}?include=primaryReference`]) {
+    const single = (await get(url)).data;
+    assertCollectionContract(single);
+    assert.deepEqual(single, withPrimary, url);
+    assert.deepEqual(single.additionalReferences, [stub(primary, 501), stub(other, 502)]);
+  }
+});
+
+test('schema reference includes: the list on request, the single read by default, tree kept', async (t) => {
+  if (!ctx.available) return t.skip(ctx.reason);
+
+  const primary = await insertRef(ctx.pool, { permid: await mintPermid(ctx.pool, 'REF'), personId, reference: journalArticle(601) });
+  const other = await insertRef(ctx.pool, { permid: await mintPermid(ctx.pool, 'REF'), personId, reference: journalArticle(602) });
+  const schema = await insertSchema(ctx.pool, { permid: await mintPermid(ctx.pool, 'SCH'), personId, schema: schemaPayload('Included'), referenceId: primary.id });
+  await insertAdditionalSchemaRef(ctx.pool, { schemaId: schema.id, referenceId: other.id, personId });
+  await insertCharacter(ctx.pool, { schemaId: schema.id, character: { name: 'Margin' }, sortOrder: 1 });
+
+  const app = build({ pg: ctx.pool });
+  t.after(() => app.close());
+  const get = async (url) => (await app.inject({ method: 'GET', url })).json();
+  const full = async (ref) => ({ ...(await get(`/api/v1/references/${ref.permid}`)).data, href: `${BASE}/api/v1/references/${ref.permid}` });
+
+  const [listed] = (await get(`/api/v1/schemas?ids=${schema.permid}&include=primaryReference,additionalReferences`)).data;
+  assertSchemaContract(listed);
+  assert.deepEqual(listed.primaryReference, await full(primary));
+  assert.deepEqual(listed.additionalReferences, [await full(other)]);
+
+  const single = (await get(`/api/v1/schemas/${schema.permid}`)).data;
+  assertSchemaTreeContract(single);
+  assert.deepEqual(single.primaryReference, await full(primary));
+  assert.equal(single.additionalReferences[0].publicationType, undefined, 'additional references are opt-in');
+  assert.equal(single.characters.length, 1);
+  const [item] = (await get(`/api/v1/schemas?ids=${schema.permid}&include=primaryReference`)).data;
+  assert.deepEqual(without(single, ['characters']), item);
+});
+
+test('a read citing more than 1,000 distinct references fills every one, in one read', async (t) => {
+  if (!ctx.available) return t.skip(ctx.reason);
+
+  const n = 1005;
+  const permids = await mintPermids(ctx.pool, 'REF', n);
+  await ctx.pool.query(
+    `INSERT INTO refs (permid, authorizer_person_id, enterer_person_id, reference)
+     SELECT p, $2, $2, jsonb_build_object('title', 'Many ' || i, 'publicationType', 'other', 'publicationYear', '2002')
+       FROM unnest($1::text[]) WITH ORDINALITY AS t(p, i)`,
+    [permids, personId],
+  );
+  const { rows: [first] } = await ctx.pool.query('SELECT id FROM refs WHERE permid = $1', [permids[0]]);
+  const col = await insertCollection(ctx.pool, {
+    permid: await mintPermid(ctx.pool, 'COL'),
+    personId,
+    collection: { name: 'Many references', location: { scale: 'outcrop' } },
+    referenceId: first.id,
+  });
+  await ctx.pool.query(
+    `INSERT INTO additional_collection_refs (authorizer_person_id, enterer_person_id, collection_id, reference_id)
+     SELECT $1, $1, $2, r.id FROM refs r WHERE r.permid = ANY($3) ORDER BY r.id`,
+    [personId, col.id, permids],
+  );
+
+  const pg = recording(ctx.pool);
+  const app = build({ pg });
+  t.after(() => app.close());
+
+  const res = await app.inject({ method: 'GET', url: `/api/v1/collections/${col.permid}?include=additionalReferences` });
+  assert.equal(res.statusCode, 200);
+  const { data } = res.json();
+  assertCollectionContract(data);
+  assert.equal(data.additionalReferences.length, n);
+  assert.ok(data.additionalReferences.every((ref) => ref.publicationType === 'other'));
+  assert.equal(data.primaryReference.publicationType, 'other');
   assert.equal(pg.texts.filter((text) => text.includes('"reference" AS payload FROM "refs"')).length, 1);
 });
 

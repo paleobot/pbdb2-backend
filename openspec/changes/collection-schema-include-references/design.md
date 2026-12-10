@@ -209,7 +209,23 @@ No data, DDL or deployment steps. Rollback is a revert: single reads return to t
 
 ## Open Questions
 
-None blocking. Measurements to record during apply (localhost `pbdb`, warm):
-- the single collection read with the default fill, against the `ids` read without it;
-- the worst 1,000-collection page (1,909 distinct references) with and without
-  `include=additionalReferences`: time and size.
+None blocking.
+
+Measured during apply (2026-12-10, localhost `pbdb`, warm, `curl` total time; median of 60
+requests for one record and 15 for a page; the worst page is the 123rd 1,000-collection page in
+permid order, from `COL-122217-25`, with 3,230 additional-reference items citing 1,909 distinct
+references):
+
+| Read | Median | Min | Size |
+|---|---|---|---|
+| `GET /collections/COL-1-79` (default fill) | 3.1 ms | 1.5 ms | 2 kB |
+| `GET /collections?ids=COL-1-79` (stubs) | 2.4 ms | 1.3 ms | 1 kB |
+| Worst page, stubs | 46.9 ms | 37.5 ms | 1,549 kB |
+| Worst page, `include=additionalReferences` | 83.1 ms | 62.5 ms | 2,660 kB |
+| Worst page, both includes | 82.4 ms | 66.6 ms | 3,000 kB |
+| `GET /collections/COL-161726-32?include=additionalReferences` (466 items) | 14.3 ms | 11.2 ms | 296 kB |
+
+The default fill costs the single read under a millisecond. On the worst page, the one uncapped
+target read of 1,909 references costs about 36 ms and adds about 1.1 MB. Adding
+`primaryReference` costs nothing measurable, since its references are already in that read
+(design D2). No chunking is needed (D3).

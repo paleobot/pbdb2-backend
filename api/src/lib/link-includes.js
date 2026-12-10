@@ -1,17 +1,23 @@
 /**
- * Link includes (reference-enrichment; authority-include-reference design D1–D3).
+ * Link includes (reference-enrichment; authority-include-reference design D1–D3,
+ * collection-schema-include-references design D1–D3).
  *
- * A link include names a single-valued `x-link` property of the resource's payload
- * source (`includes: { reference: { link: 'reference', … } }`). When it is in a read's
- * include set, each record's stub at that property is replaced by the target's own
- * record, as the target's route returns it as `data`. `href` is added afterwards by
- * the usual hydration, since the filled object still has `permid`.
+ * A link include names an `x-link` property of the resource's payload source: one
+ * link (`includes: { reference: { link: 'reference', … } }`) or an array whose
+ * items are links (`additionalReferences`). When it is in a read's include set,
+ * each stub at that property, or each item of that array, is replaced by the
+ * target's own record, as the target's route returns it as `data`. Array items
+ * are replaced in place, so their order and number are unchanged. `href` is added
+ * afterwards by the usual hydration, since the filled object still has `permid`.
  *
  * The fill wraps the resource's repository, so the list, the single read and the
- * export path all get it through the calls they already make. A page's links are
- * read in ONE target read: the distinct permids it cites, with an explicit limit
- * equal to their number (the target's default page size would silently drop the
- * rest). A page is at most MAX_LIMIT records, so one `= ANY` read always suffices.
+ * export path all get it through the calls they already make. A read's links are
+ * filled with ONE read per target: the distinct permids that every requested
+ * include into that target cites, with an explicit limit equal to their number
+ * (the target's default page size would silently drop the rest). A page of
+ * collections can cite more than MAX_LIMIT references through its arrays (1,909 on
+ * the worst localhost page); the target repository applies the given limit
+ * without clamping it, so one `= ANY` read still suffices.
  *
  * A filled link's target is a route group whose descriptor names a payload source:
  * that source gives its CSV columns (linkExpansions) and, through the targets every
@@ -26,19 +32,21 @@ import { RESOURCE_DESCRIPTORS, descriptorFor } from './resource-tables.js';
  */
 
 /**
- * The link includes among `includes`: name → { field, target }.
+ * The link includes among `includes`: name → { field, target, many }, where `many`
+ * says the field is an array of links.
  *
  * @param {object} source  the resource's annotated payload source
  * @param {Record<string, import('./resource-tables.js').Include>} [includes]
- * @returns {Map<string, { field: string, target: string }>}
+ * @returns {Map<string, { field: string, target: string, many: boolean }>}
  */
 export function linkIncludes(source, includes = {}) {
   const found = new Map();
   for (const [name, include] of Object.entries(includes)) {
     if (!include.link) continue;
-    const target = source?.properties?.[include.link]?.['x-link']?.target;
+    const prop = source?.properties?.[include.link];
+    const target = prop?.['x-link']?.target ?? prop?.items?.['x-link']?.target;
     if (!target) throw new Error(`Include '${name}' names '${include.link}', which is not a link of ${source?.title}`);
-    found.set(name, { field: include.link, target });
+    found.set(name, { field: include.link, target, many: !prop['x-link'] });
   }
   return found;
 }
@@ -68,11 +76,14 @@ export function withLinkIncludes(repository, { source, includes, targets }) {
   }
   const singleDefaults = [...declared.keys()].filter((name) => includes[name].singleDefault);
 
+  /** Fill the named link includes, one target read for all the fields that share a target. */
   async function fill(records, names) {
+    const byTarget = new Map();
     for (const name of names) {
       const spec = declared.get(name);
-      if (spec) await fillLink(records, spec.field, targets[spec.target]);
+      if (spec) byTarget.set(spec.target, [...(byTarget.get(spec.target) ?? []), spec]);
     }
+    for (const [target, specs] of byTarget) await fillLinks(records, specs, targets[target]);
   }
 
   return {
@@ -91,18 +102,38 @@ export function withLinkIncludes(repository, { source, includes, targets }) {
 }
 
 /**
- * Replace each record's link at `field` with the target's record for its permid,
- * read once for the distinct permids. A null link stays null; a permid the read
+ * Replace the stubs at each spec's field (each item, for an array of links) with
+ * the target's record for its permid, read once for the distinct permids of every
+ * field. A null link stays null and an empty array stays empty; a permid the read
  * does not return (no longer a current head) keeps its stub. Mutates the records.
  */
-async function fillLink(records, field, target) {
-  const ids = [...new Set(records.map((r) => r[field]?.permid).filter(Boolean))];
-  if (ids.length === 0) return;
-  const { records: found } = await target.readHeads({ ids, page: { limit: ids.length } });
-  const byPermid = new Map(found.map((r) => [r.permid, r]));
+async function fillLinks(records, specs, target) {
+  const stubsOf = (record, { field, many }) =>
+    many ? (Array.isArray(record[field]) ? record[field] : []) : [record[field]];
+
+  const ids = new Set();
   for (const record of records) {
-    const full = byPermid.get(record[field]?.permid);
-    if (full) record[field] = { ...full };
+    for (const spec of specs) {
+      for (const stub of stubsOf(record, spec)) if (stub?.permid) ids.add(stub.permid);
+    }
+  }
+  if (ids.size === 0) return;
+
+  const { records: found } = await target.readHeads({ ids: [...ids], page: { limit: ids.size } });
+  const byPermid = new Map(found.map((r) => [r.permid, r]));
+  const filled = (stub) => {
+    const full = byPermid.get(stub?.permid);
+    return full ? { ...full } : stub;
+  };
+
+  for (const record of records) {
+    for (const { field, many } of specs) {
+      if (many) {
+        if (Array.isArray(record[field])) record[field] = record[field].map(filled);
+      } else if (byPermid.has(record[field]?.permid)) {
+        record[field] = filled(record[field]);
+      }
+    }
   }
 }
 

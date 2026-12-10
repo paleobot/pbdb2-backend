@@ -136,13 +136,16 @@ test('schemas single read: the repository head, then the tree, each node merged'
   assert.equal(char.name, 'Margin');
   assert.deepEqual(char.states.map((s) => [s.permid, s.quantitative]), [['stt-1', false], ['stt-2', true]]);
 
-  // Heads, their child rows, the refs they cite, then the tree: no link columns.
-  const [head, children, refs, tree] = pg.calls;
+  // Heads, their child rows, the refs they cite, the primary reference's fill
+  // (the single read's default include), then the tree: no link columns.
+  const [head, children, refs, fill, tree] = pg.calls;
   assert.match(head.text, /^SELECT permid, "schema" AS payload, id, "reference_id" FROM "schemas" WHERE permid = \$1/);
   assert.match(children.text, /FROM "additional_schema_refs" WHERE "schema_id" = ANY\(\$1\)/);
   assert.match(refs.text, /FROM "refs"/);
+  assert.match(fill.text, /^SELECT permid, "reference" AS payload FROM "refs" .*permid = ANY\(\$1\)/);
+  assert.deepEqual(fill.values[0], ['ref-7']);
   assert.match(tree.text, /WITH RECURSIVE/);
-  assert.equal(pg.calls.length, 4);
+  assert.equal(pg.calls.length, 5);
   for (const leaked of ['reference_id', 'json_build_object(\'title\'', 'additional_schema_refs']) {
     assert.equal(tree.text.includes(leaked), false, `the tree query selects no ${leaked}`);
   }

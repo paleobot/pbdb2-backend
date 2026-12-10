@@ -16,6 +16,12 @@
  * paginated, since its characters and states are part of one resource. With no
  * DB configured, both fall back to the stubs below, which are in the sources'
  * shapes. Write verbs remain stubbed (a later change).
+ *
+ * Both reads accept the reference includes (`primaryReference`, the single
+ * read's default, and `additionalReferences`), filled by wrapping the repository
+ * with `withLinkIncludes` as the uniform groups do. The single read hands its
+ * include set to `readHead`, so the schema part equals the list's record under
+ * the same include set; the character tree is unaffected.
  */
 
 import { repositoryForResource } from '../../../../lib/repository.js';
@@ -23,6 +29,8 @@ import { readSchemaCharacters } from '../../../../lib/schema-tree.js';
 import { descriptorFor } from '../../../../lib/resource-tables.js';
 import { hydrateSourceLinks } from '../../../../lib/link-hydration.js';
 import { listReadHandler, listRouteSchema, singleRouteSchema } from '../../../../lib/crud-routes.js';
+import { withLinkIncludes } from '../../../../lib/link-includes.js';
+import { collectIncludes } from '../../../../lib/list-filters.js';
 
 const stubSchema = (permid = 'sch-00000000') => ({
   permid,
@@ -47,25 +55,29 @@ const stubSchemaTree = (permid = 'sch-00000000') => ({
 export default async function schemas(fastify) {
   // Write verbs are stubs, hidden from the API description.
   const write = { preHandler: fastify.authenticate, schema: { hide: true } };
-  const repository = repositoryForResource(fastify, 'schemas');
-  const { source, filters } = descriptorFor('schemas');
+  const { source, filters, includes } = descriptorFor('schemas');
+  const repository = withLinkIncludes(repositoryForResource(fastify, 'schemas'), {
+    source,
+    includes,
+    targets: { references: repositoryForResource(fastify, 'references') },
+  });
   const hydrate = (record) =>
     hydrateSourceLinks(record, source, fastify.prefix, fastify.publicBaseUrl);
 
   // List — flat heads through the shared seam (the tree shape is per-read)
   fastify.get(
     '/',
-    { schema: listRouteSchema({ filters, source, component: 'Schema' }) },
-    listReadHandler(fastify, { type: 'schema', stub: stubSchema, repository, hydrate, filters }),
+    { schema: listRouteSchema({ filters, source, includes, component: 'Schema' }) },
+    listReadHandler(fastify, { type: 'schema', stub: stubSchema, repository, hydrate, filters, includes }),
   );
 
   // Single read — aggregate tree (schema -> characters -> states)
-  fastify.get('/:permid', { schema: singleRouteSchema({ component: 'Schema' }) }, async (request, reply) => {
+  fastify.get('/:permid', { schema: singleRouteSchema({ component: 'Schema', includes }) }, async (request, reply) => {
     if (!repository) {
       return reply.sendData(hydrate(stubSchemaTree(request.params.permid)), { type: 'schema' });
     }
 
-    const head = await repository.readHead(request.params.permid);
+    const head = await repository.readHead(request.params.permid, { includes: collectIncludes(request.query) });
     if (!head) {
       throw fastify.httpErrors.notFound(`No schema with permid '${request.params.permid}'`);
     }

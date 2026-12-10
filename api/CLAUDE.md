@@ -68,7 +68,7 @@ src/
   lib/csv.js            CSV columns from a source's `out` variant, cells, RFC 4180 lines
   lib/ris.js            RIS records for references: TY by type, tags in a fixed order
   lib/export.js         a list read in a non-JSON format: page, ids, or streamed whole result
-  lib/link-includes.js  link includes: fills a link's stub with its target's record (one read per page)
+  lib/link-includes.js  link includes: fills a link's stubs with its target's records (one read per target per page)
   plugins/              autoloaded first (fastify-plugin wrapped, global)
     envelope.js         reply.sendData / reply.sendList → { data, meta, links }, + their schemas
     discovery.js        /, /api, /api/v1 index documents: children in data.resources
@@ -217,18 +217,22 @@ docs/                   design notes (e.g. response-envelope rationale)
   `include` is a 400), and `collectIncludes` hands the repository a `Set`. Each read has a default
   include set: a list's is empty; a single read's is its `singleDefault` names. Asking for a
   default name changes nothing. Two kinds:
-  - a **link include** (`link: '<x-link property>'`) is filled by `withLinkIncludes`
-    (`lib/link-includes.js`), which wraps the route's repository: the page's distinct target
-    permids are read in ONE `readHeads({ ids, page: { limit: ids.length } })` of the target route's
-    own repository, and each stub is replaced by that record (a permid not returned keeps its stub;
-    `null` stays `null`). The wrapper applies `singleDefault` on `readHead`. With no database the
-    stub stays unfilled. `reference` on authorities (single read default) is the only one;
+  - a **link include** (`link: '<x-link property>'`, one link or an array whose `items` are links)
+    is filled by `withLinkIncludes` (`lib/link-includes.js`), which wraps the route's repository:
+    for each target, the distinct permids of every requested include into it are read in ONE
+    `readHeads({ ids, page: { limit: ids.length } })` of the target route's own repository (not
+    capped at `MAX_LIMIT`: a collections page can cite 1,909), and each stub, or array item in
+    place, is replaced by that record (a permid not returned keeps its stub; `null` stays `null`).
+    The wrapper applies `singleDefault` on `readHead`. With no database the stub stays unfilled.
+    `reference` on authorities, and `primaryReference` and `additionalReferences` on collections
+    and schemas (`REFERENCE_INCLUDES`; only `primaryReference` is a single read default);
   - an include its repository builds itself (`classification` on taxa, the `containingTaxa`
     chain), where `singleDefault` only documents what `readHead` always attaches.
   An include flagged `csv` is served in CSV; any other include in CSV/RIS is a 400
   (`lib/export.js`). A CSV link include expands the link into its target's `out` columns under the
-  link's path (`csvColumns(source, { expand })`), so `listReadHandler` caches one serializer per
-  include set. A target some link include fills (`filledLinkTargets()`) gets every field of its
+  link's path (`csvColumns(source, { expand })`), an array of links as an array of objects (`|`
+  between items, `;` inside one), so `listReadHandler` caches one serializer per include set. A
+  target some link include fills (`filledLinkTargets()`) gets every field of its
   published component on its `<Target>Link` component, optional (`ReferenceLink`); other link
   components stay `permid` + label + `href`. The document lifts each parameter's `style` and
   `explode` out of its schema (`liftParameterFields`, `plugins/openapi.js`). Rules:

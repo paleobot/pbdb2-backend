@@ -417,6 +417,16 @@ covers any single-valued link on a source-backed resource. Still open: `primaryR
 collections and schemas, references on occurrences, arrays of links (`additionalReferences`), and
 nested includes.
 
+**Update 2026-12-10: collections and schemas** (`collection-schema-include-references`). Both
+declare `include=primaryReference` (the single read's default) and `include=additionalReferences`
+(opt-in everywhere: one collection has 466). That is one include per field, not a combined
+`references`. The mechanism now fills arrays of links in place. It reads each target once per page,
+for every include into it, with no cap (the worst localhost page of 1,000 collections cites 1,909
+references, about 83 ms against 47 ms). Both work in CSV: an included list of links flattens as a
+list of objects (`additionalReferences.authors.familyName` = `Smith;Jones|Lee`). Still open:
+references on occurrences, nested includes, and reverse relations. The collection → occurrences
+`href` is next.
+
 ## Full URLs in links
 
 **Done (`absolute-link-urls`, 2026-10-20).** Every link the API emits is an absolute URL: the

@@ -215,15 +215,20 @@ test('collection single read: coordinates, a primary repeated among the addition
     additionalReferences: [ref('ref-7', 'Fossil leaves'), ref('ref-9')],
   });
 
-  // Three queries: the head (location through its codec's expression, and id to
-  // find child rows), its child rows, and only the refs they and the row cite.
-  const [head, children, refs] = pg.calls;
+  // Four queries: the head (location through its codec's expression, and id to
+  // find child rows), its child rows, only the refs they and the row cite, and the
+  // primary reference's fill (the single read's default include). This fake serves
+  // no reference heads, so the primary keeps its stub; reference-includes.test.js
+  // covers the filled shape.
+  const [head, children, refs, fill] = pg.calls;
   assert.match(head.text, /^SELECT permid, "collection" AS payload, id, ST_AsGeoJSON\("location"\)::json AS "location", "reference_id" FROM "collections"/);
   assert.equal(head.text.includes('json_build_object'), false);
   assert.equal(children.text, 'SELECT "collection_id" AS parent, "id", "reference_id" FROM "additional_collection_refs" WHERE "collection_id" = ANY($1) ORDER BY id');
   assert.deepEqual(children.values, [['101']]);
   assert.deepEqual([...refs.values[0]].sort(), ['7', '9']);
-  assert.equal(pg.calls.length, 3);
+  assert.match(fill.text, /^SELECT permid, "reference" AS payload FROM "refs"/);
+  assert.deepEqual(fill.values[0], ['ref-7']);
+  assert.equal(pg.calls.length, 4);
 });
 
 test('collection list: no coordinates, no child rows, and removed references', async (t) => {

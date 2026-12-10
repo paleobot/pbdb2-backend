@@ -56,9 +56,10 @@
  *
  * @typedef {object} Include
  * @property {string} description  what the include adds to each record, for the parameter's description
- * @property {string} [link]  a LINK include: the source property it fills (an `x-link` property,
- *   whose annotation names the target). The link-include wrapper (link-includes.js) replaces the
- *   stub with the target's record. Absent for an include the resource's repository builds itself
+ * @property {string} [link]  a LINK include: the source property it fills, either one link (an
+ *   `x-link` property) or a list of links (an array whose `items` carry `x-link`); the annotation
+ *   names the target. The link-include wrapper (link-includes.js) replaces each stub with the
+ *   target's record. Absent for an include the resource's repository builds itself
  *   (`classification`).
  * @property {boolean} [csv]  the include fits the CSV column model (csv-output); a CSV request
  *   with an include lacking it is a 400
@@ -156,6 +157,27 @@ export function allowedOn(field) {
   return `Allowed on ${list}.`;
 }
 
+/**
+ * The reference includes of collections and schemas: one per field. The single
+ * read fills the primary by default; the additional references are opt-in, since
+ * one collection has 466 of them.
+ *
+ * @type {Record<string, Include>}
+ */
+const REFERENCE_INCLUDES = {
+  primaryReference: {
+    description: "the primary reference's full record, as `GET /references/{permid}` returns it",
+    link: 'primaryReference',
+    singleDefault: true,
+    csv: true,
+  },
+  additionalReferences: {
+    description: "each additional reference's full record, as `GET /references/{permid}` returns it",
+    link: 'additionalReferences',
+    csv: true,
+  },
+};
+
 /** @type {Record<string, ResourceDescriptor>} */
 export const RESOURCE_DESCRIPTORS = {
   references: {
@@ -206,12 +228,16 @@ export const RESOURCE_DESCRIPTORS = {
     jsonbColumn: 'collection',
     source: collectionSource,
     children: [{ table: 'additional_collection_refs', fk: 'collection_id' }],
+    includes: REFERENCE_INCLUDES,
   },
   schemas: {
     table: 'schemas',
     jsonbColumn: 'schema',
     source: schemaSource,
     children: [{ table: 'additional_schema_refs', fk: 'schema_id' }],
+    // The same includes as collections, so the two stay alike. Schemas offer no
+    // CSV, so `csv` has no effect here.
+    includes: REFERENCE_INCLUDES,
   },
   // `taxa` carries NO `jsonbColumn`: it is a derived table of typed columns. It
   // is therefore unreadable by the generic repository, which selects a payload

@@ -150,3 +150,31 @@ test('an expanded link gives its target\'s columns under its path, in the target
   assert.equal(fields[expanded.indexOf('reference.authors.familyName')], 'Smith|Jo\\|nes');
   assert.equal(fields[expanded.indexOf('reference.permid')], 'REF-1-00');
 });
+
+test('an expanded array of links gives its target\'s columns as an array of objects, with no href', () => {
+  const plain = csvColumns(collectionSource).map((c) => c.name);
+  const expand = { additionalReferences: referenceSource };
+  const expanded = csvColumns(collectionSource, { expand }).map((c) => c.name);
+  const target = names(referenceSource).map((name) => `additionalReferences.${name}`);
+
+  // The target's columns stand exactly where `additionalReferences.permid` stood.
+  const at = plain.indexOf('additionalReferences.permid');
+  assert.deepEqual(expanded, [...plain.slice(0, at), ...target, ...plain.slice(at + 1)]);
+  assert.deepEqual(target.slice(0, 2), ['additionalReferences.permid', 'additionalReferences.title']);
+  assert.equal(expanded.includes('additionalReferences.href'), false);
+
+  // Elements join with `|`, arrays inside an element with `;`, and an element
+  // lacking a field keeps its position.
+  const serializer = csvSerializer(collectionSource, { expand });
+  const [fields] = parseCsv(serializer.record({
+    additionalReferences: [
+      { permid: 'REF-1-00', title: 'T1', authors: [{ familyName: 'Smith' }, { familyName: 'Jo;nes' }] },
+      { permid: 'REF-2-00', authors: [{ familyName: 'Lee' }] },
+      { permid: 'REF-3-00', title: 'T3' },
+    ],
+  }));
+  const cell = (name) => fields[expanded.indexOf(name)];
+  assert.equal(cell('additionalReferences.permid'), 'REF-1-00|REF-2-00|REF-3-00');
+  assert.equal(cell('additionalReferences.title'), 'T1||T3');
+  assert.equal(cell('additionalReferences.authors.familyName'), 'Smith;Jo\\;nes|Lee|');
+});

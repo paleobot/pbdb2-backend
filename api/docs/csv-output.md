@@ -45,9 +45,10 @@ header and save the result.
 - **A dropped connection means an incomplete file.** If the server fails partway through, the
   connection is aborted rather than the file ending early. Check that your client reports transfer
   errors.
-- **`include` works where it has a column form.** `include=reference` on authorities adds the
-  reference's columns (below). `classification` on taxa adds a nested chain of containing taxa,
-  which has none, so it is a 400 in CSV.
+- **`include` works where it has a column form.** `include=reference` on authorities, and
+  `include=primaryReference` and `include=additionalReferences` on collections, add the references'
+  columns (below). `classification` on taxa adds a nested chain of containing taxa, which has none,
+  so it is a 400 in CSV.
 
 The file is UTF-8 with no byte order mark, has one header line, and follows RFC 4180: CRLF line
 ends, and fields quoted when they contain a comma, quote or line break. Line breaks inside comments
@@ -70,6 +71,7 @@ even when there are no records. A field with no value is an empty cell.
 | list inside a list of objects | joined with `;` inside each `\|` part | `lithofacies.adjectives` |
 | list of links | permids only | `additionalReferences.permid` |
 | included link | every column of the linked record, under the link's name | `reference.publicationYear`, `reference.authors.familyName` |
+| included list of links | every column of the linked records, as a list of objects | `additionalReferences.title`, `additionalReferences.authors.familyName` |
 
 No column is an `href`, including an occurrence's `identification.href`: every URL can be built from
 the permids.
@@ -80,7 +82,17 @@ the permids.
 `reference.authors.familyName`, `reference.authors.givenName`, `reference.publicationYear`, …,
 `reference.legacyIDs.oldpbdbID`, `reference.legacyIDs.pbotID`. Lists inside it follow the same rules
 (`reference.authors.familyName` is joined with `|`). This adds about 25 columns, so ask for it only
-when you need them.
+when you need them. `include=primaryReference` on collections works the same way, under
+`primaryReference.`.
+
+**An included list of links.** With `include=additionalReferences`, a collections CSV replaces
+`additionalReferences.permid` with the same reference columns under `additionalReferences.`, as a
+list of objects: one part per reference, joined with `|`, and a reference's own authors joined with
+`;` inside its part. A collection citing R1 (Smith and Jones) and R2 (Lee) has
+`additionalReferences.permid` = `R1|R2` and `additionalReferences.authors.familyName` =
+`Smith;Jones|Lee`. Each reference appears as often as it is stored, so the primary reference, which
+the migrated data usually repeats here, appears in both `primaryReference.*` and
+`additionalReferences.*`.
 
 Lists of objects stay aligned: the n-th part of `authors.familyName` and of `authors.givenName` are
 the same author, and a missing value keeps its place (`A||C`).

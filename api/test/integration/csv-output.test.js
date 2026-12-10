@@ -206,3 +206,30 @@ test('authorities with include=reference: the reference columns, and the whole e
   assert.equal(res.body, serializer.header() + json.map(serializer.record).join(''));
   assert.ok(readCsv(res.body).records.every((r) => r['reference.publicationYear'] === '2001'));
 });
+
+test('collections with both reference includes: the reference columns, and the whole export is every JSON page', async (t) => {
+  if (!db.available) return t.skip(db.reason);
+
+  // Collection 3 (id divisible by 3) has two additional references: its own primary and the first reference.
+  const path = '/api/v1/collections?include=primaryReference,additionalReferences';
+  const res = await app.inject({ method: 'GET', url: path, headers: { accept: 'text/csv' } });
+  assert.equal(res.statusCode, 200);
+  const { records } = readCsv(res.body);
+  const withTwo = records.find((r) => r['additionalReferences.permid'].includes('|'));
+  assert.equal(withTwo['primaryReference.authors.familyName'], 'Smith|Ab\\|cd');
+  assert.equal(withTwo['additionalReferences.publicationYear'], '2001|2001');
+  assert.equal(withTwo['additionalReferences.authors.familyName'], 'Smith;Ab\\|cd|Smith;Ab\\|cd');
+  assert.equal(withTwo['additionalReferences.authors.givenName'], 'A;|A;');
+  assert.equal('additionalReferences.href' in withTwo, false);
+
+  // Unbounded, in batches of MAX_LIMIT: exactly the JSON pages through the same serializer.
+  const json = await allJsonRecords(path);
+  assert.equal(json.length, N);
+  const { includes } = descriptorFor('collections');
+  const serializer = csvSerializer(
+    collectionSource,
+    linkExpansions(collectionSource, includes, ['primaryReference', 'additionalReferences']),
+  );
+  assert.equal(res.body, serializer.header() + json.map(serializer.record).join(''));
+  assert.ok(records.every((r) => r['primaryReference.publicationYear'] === '2001'));
+});

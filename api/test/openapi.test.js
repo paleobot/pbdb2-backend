@@ -92,8 +92,24 @@ test('an include is documented as a comma-separated array of its names, on the l
   assert.doesNotMatch(description(list), /always includes/);
 
   // A resource that declares no includes documents no `include`.
-  assert.equal(doc.paths['/api/v1/schemas'].get.parameters.some((p) => p.name === 'include'), false);
-  assert.equal(doc.paths['/api/v1/schemas/{permid}'].get.parameters?.some((p) => p.name === 'include') ?? false, false);
+  assert.equal(doc.paths['/api/v1/references'].get.parameters.some((p) => p.name === 'include'), false);
+  assert.equal(doc.paths['/api/v1/references/{permid}'].get.parameters?.some((p) => p.name === 'include') ?? false, false);
+});
+
+test('collections and schemas document the reference includes, the primary a default on the single read only', () => {
+  for (const group of ['collections', 'schemas']) {
+    const list = doc.paths[`/api/v1/${group}`].get.parameters.find((p) => p.name === 'include');
+    const single = doc.paths[`/api/v1/${group}/{permid}`].get.parameters.find((p) => p.name === 'include');
+    for (const include of [list, single]) {
+      assert.deepEqual(include.schema.items.enum, ['primaryReference', 'additionalReferences'], group);
+      assert.equal(include.style, 'form');
+      assert.equal(include.explode, false);
+      assert.match(include.description, /`additionalReferences`: each additional reference's full record/);
+    }
+    assert.match(single.description, /always includes `primaryReference`, so/, group);
+    assert.doesNotMatch(single.description, /always includes `primaryReference`, `additionalReferences`/);
+    assert.doesNotMatch(list.description, /always includes/, group);
+  }
 });
 
 test('authorities document the reference include, a default on the single read only', () => {
