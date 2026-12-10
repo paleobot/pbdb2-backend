@@ -922,6 +922,17 @@ primary usually repeated. The answer decides what comes next:
 - **Order not wanted:** keep `reference_id` as the primary, and change the migration to stop
   copying it into `additional_collection_refs` (about 242k fewer rows). The two fields stay.
 
+**Decided 2026-12-10: the primary is not repeated in pbdb2.** The repeat came over from Classic's
+`secondary_refs` in the migration. pbdb2 should not keep it, whatever the committee says about
+order. Both options above already end there: under "order wanted" the primary is the first item and
+there is no separate field, and under "order not wanted" the migration stops copying it. The fix is
+in the migration, and it isn't scheduled yet. On localhost (2026-12-10), 278,150 of 279,599 current
+collections have child rows, and all but 155 of those 278,150 list their primary there. Until the
+fix, reads return the rows as stored. That includes `include=additionalReferences`
+(`collection-schema-include-references`), which fills the repeat like any other item. This also
+answers the write-path question below: a write may not cite the primary again among the additional
+references.
+
 Schemas have had the collection shape since 2026-10-16 (`schema-reads-from-payload-schemas`):
 `primaryReference` from `schemas.reference_id`, and an unordered `additionalReferences` from
 `additional_schema_refs`, whose one localhost row repeats its schema's primary. The answer therefore
@@ -929,7 +940,8 @@ applies to collections and schemas alike, as the same edit to both; for schemas 
 
 **Write path, either way:**
 - Does a PATCH that rewrites the references keep a removed reference that GET omitted?
-- May a write cite the primary again among the additional references?
+- May a write cite the primary again among the additional references? **No** (decided 2026-12-10,
+  above).
 
 ## Reference list filters
 
