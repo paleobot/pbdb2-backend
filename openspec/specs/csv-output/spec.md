@@ -101,7 +101,7 @@ An error response SHALL use the standard JSON error shape whatever the request's
 
 ### Requirement: Columns are fixed by the resource's schema
 
-A resource's CSV columns SHALL be derived from its `out` variant, in schema order, and SHALL NOT depend on the records returned. Every response from a resource SHALL have the identical header line, including a response with no records. A key in a record that the `out` variant does not declare SHALL NOT be exported. The header line SHALL be the first line, with no metadata lines before it.
+A resource's CSV columns SHALL be derived from its `out` variant, in schema order, and from the request's include set, and SHALL NOT depend on the records returned. Every response from a resource with the same include set SHALL have the identical header line, including a response with no records. A key in a record that the `out` variant does not declare SHALL NOT be exported. The header line SHALL be the first line, with no metadata lines before it.
 
 #### Scenario: The header does not vary with the filter
 
@@ -118,12 +118,19 @@ A resource's CSV columns SHALL be derived from its `out` variant, in schema orde
 - **WHEN** any CSV list is returned
 - **THEN** its first column is `permid`
 
+#### Scenario: The header depends on the include set only
+
+- **WHEN** a client requests `authorities` as CSV with `include=reference` for two different pages, one of them empty
+- **THEN** both responses have the identical header line
+- **AND** it differs from the header without `include=reference`
+
 ### Requirement: Complex fields are flattened by rule
 
 Fields SHALL be flattened as follows:
 
 - A nested object SHALL produce one column per property, named by its dotted path.
 - A link SHALL produce `<field>.permid` and `<field>.<label>`, and no `href`.
+- A link whose include is in the request's include set SHALL instead produce one column for each column of its target's `out` variant, flattened by these same rules and named under `<field>.`, in the target's schema order, with no `href`. Arrays inside it SHALL start at the outermost separator.
 - An array of scalars SHALL produce one column, its elements joined with `|`.
 - An array of objects SHALL produce one column per property, named by dotted path, with elements in array order joined with `|`. An element lacking the property SHALL still occupy its position.
 - An array within an array of objects SHALL have its elements joined with `;`, and the groups joined with `|`.
@@ -173,6 +180,13 @@ A null, an absent property and an empty array SHALL each be an empty cell. Withi
 
 - **WHEN** a single-valued string column contains `|`
 - **THEN** the value is written unchanged
+
+#### Scenario: An included link
+
+- **WHEN** authorities are returned as CSV with `include=reference`
+- **THEN** the header has `reference.permid`, `reference.title`, `reference.publicationType`, `reference.authors.familyName`, `reference.publicationYear` and `reference.legacyIDs.…` columns, in the reference source's order
+- **AND** `reference.authors.familyName` holds the reference's authors' family names joined with `|`
+- **AND** the header has no `reference.href`
 
 ### Requirement: CSV text encoding
 
@@ -268,15 +282,17 @@ A `HEAD` request selecting CSV SHALL respond with the same status and headers as
 - **THEN** the response has status 200, a `text/csv` content type and no body
 - **AND** at most one batch query runs
 
-### Requirement: Includes are not available in CSV
+### Requirement: Only includes that flatten are available in CSV
 
-A CSV list request that sends `include` SHALL be rejected with HTTP 400 in the standard error shape,
-naming `include` and the requested name, before any record is read. Every include is rejected
-because none fits the CSV column model: `classification`'s `containingTaxa` is a recursive object,
-not an array.
+Each include SHALL state whether its content fits the column model. A CSV list request whose include set holds an include that does not SHALL be rejected with HTTP 400 in the standard error shape, naming `include` and that name, before any record is read. An include that does fit SHALL be applied, and its columns SHALL follow "Complex fields are flattened by rule". `reference` on authorities fits; `classification` on taxa does not, because `containingTaxa` is a recursive object, not an array.
 
 #### Scenario: Classification
 
 - **WHEN** a client sends `GET /api/v1/taxa?include=classification` with `Accept: text/csv`
 - **THEN** the system responds with HTTP 400 naming `include=classification`
+
+#### Scenario: Reference
+
+- **WHEN** a client sends `GET /api/v1/authorities?include=reference&limit=5` with `Accept: text/csv`
+- **THEN** the system responds with HTTP 200 and a CSV whose header has the reference's columns
 

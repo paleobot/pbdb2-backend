@@ -103,6 +103,13 @@ whole result.
 - **THEN** it lists `include` with the item enum `classification`
 - **AND** its description says `classification` is in the single read's default include set
 
+#### Scenario: Authorities document the reference include
+
+- **WHEN** the document's `GET /api/v1/authorities` and `GET /api/v1/authorities/{permid}`
+  operations are read
+- **THEN** each lists `include` with the item enum `reference`
+- **AND** only the single read's description says `reference` is in its default include set
+
 #### Scenario: A CSV list documents both formats
 
 - **WHEN** the document's `GET /api/v1/collections` operation is read
@@ -166,7 +173,12 @@ transformed for publication:
 - each `x-link` node SHALL be replaced by a reference to a generated component named for its target
   (`ReferenceLink`, `AuthorityLink`, `TaxonLink`), keeping `null` where `out` allows it; the
   component SHALL describe the link's fields and name its target's URL pattern. Two link
-  declarations naming the same target with different labels SHALL make generation fail;
+  declarations naming the same target with different labels SHALL make generation fail. When an
+  include fills links into a target (`reference` on authorities fills `ReferenceLink`), that
+  target's link component SHALL also carry every property of the target's published component as
+  optional, with its `required` list unchanged, so that one component describes the link with and
+  without the include; its description SHALL say the extra fields appear only when the link is
+  included. A link component for a target no include fills SHALL carry only the link's fields;
 - the schema tree's nodes (`Character`, `State`) and the taxon containing chain
   (`ContainingTaxon`) SHALL be named, recursive components;
 - no `x-` keyword SHALL remain in the document.
@@ -189,6 +201,18 @@ Descriptions SHALL NOT name tables or columns.
 
 - **WHEN** the published `Collection` schema's `lithofacies` items' `lithology` is read
 - **THEN** it is a string with a description naming its vocabulary, and it has no `enum`
+
+#### Scenario: A filled link's component carries the target's fields
+
+- **WHEN** the published `ReferenceLink` component is read
+- **THEN** it has `permid`, `title`, `publicationType`, `authors`, `publicationYear`, `doi` and
+  `legacyIDs` among its properties
+- **AND** its `required` list is the same as without the include
+
+#### Scenario: A link no include fills is unchanged
+
+- **WHEN** the published `AuthorityLink` component is read
+- **THEN** its properties are only `permid`, `citation` and `href`
 
 ### Requirement: Responses conform to the published schemas without being reshaped
 
