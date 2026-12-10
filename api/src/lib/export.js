@@ -37,17 +37,22 @@ const RETRY_AFTER = 30;
  * @param {object} [opts.repository]
  * @param {(permid?: string) => object} opts.stub
  * @param {(record: object) => object} opts.hydrate
+ * @param {Record<string, import('./resource-tables.js').Include>} [opts.includeDefs]
+ *   the resource's declared includes; only those flagged `csv` are served as CSV
  */
-export async function sendExport(fastify, request, reply, { mediaType, serializer, filters, repository, stub, hydrate }) {
+export async function sendExport(
+  fastify, request, reply, { mediaType, serializer, filters, repository, stub, hydrate, includeDefs = {} },
+) {
   const format = FORMATS[mediaType];
 
-  // No include fits a non-JSON format yet (`classification` is a recursive
-  // object, not CSV columns), so any include is refused before anything is read.
-  // A per-include flag waits for the first include that does fit (design D4).
-  const [include] = filters.includes ?? [];
-  if (include) {
-    throw fastify.httpErrors.badRequest(`\`include=${include}\` is not available as ${mediaType}`);
+  // An include is served only in CSV, and only when it fits the column model
+  // (`reference` on authorities); `classification` is a recursive object, not
+  // columns. Anything else is refused before anything is read.
+  const unfit = [...(filters.includes ?? [])].find((name) => !(mediaType === 'text/csv' && includeDefs[name]?.csv));
+  if (unfit) {
+    throw fastify.httpErrors.badRequest(`\`include=${unfit}\` is not available as ${mediaType}`);
   }
+  const includes = filters.includes;
 
   const bounded = filters.ids || 'limit' in request.query || !repository;
   const cursor = filters.page.cursor;
@@ -68,7 +73,7 @@ export async function sendExport(fastify, request, reply, { mediaType, serialize
 
   if (filters.ids) {
     const records = repository
-      ? (await repository.readHeads({ ids: filters.ids, fields: filters.fields })).records
+      ? (await repository.readHeads({ ids: filters.ids, fields: filters.fields, includes })).records
       : filters.ids.map((permid) => stub(permid));
     records.forEach(hydrate);
     start();
@@ -83,7 +88,7 @@ export async function sendExport(fastify, request, reply, { mediaType, serialize
   }
 
   if (bounded) {
-    const page = await repository.readHeads({ fields: filters.fields, page: filters.page });
+    const page = await repository.readHeads({ fields: filters.fields, page: filters.page, includes });
     page.records.forEach(hydrate);
     const links = pageLinks(request.url, page, cursor, fastify.publicBaseUrl);
     const link = Object.entries(links)
@@ -100,6 +105,7 @@ export async function sendExport(fastify, request, reply, { mediaType, serialize
     repository.readHeads({
       fields: filters.fields,
       page: { limit: MAX_LIMIT, ...(after ? { cursor: { permid: after, direction: FORWARD } } : {}) },
+      includes,
     });
 
   if (isHead) {

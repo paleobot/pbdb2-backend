@@ -408,6 +408,15 @@ Decided:
 *Reasoning:* discussion of 2026-10-06, recorded in `api/docs/response-contracts.md` §4; discussion
 of 2026-12-09.
 
+**Update 2026-12-10: the first forward-link include exists** (`authority-include-reference`).
+`include=reference` on authorities fills the stub with the reference's full record (exactly the
+`data` of `GET /references/{permid}`, plus `href`); it is the single read's default and opt-in on
+the list. It works in CSV, as the reference's columns under `reference.`. `ReferenceLink` now
+describes every `Reference` field as optional. The mechanism (`api/src/lib/link-includes.js`)
+covers any single-valued link on a source-backed resource. Still open: `primaryReference` on
+collections and schemas, references on occurrences, arrays of links (`additionalReferences`), and
+nested includes.
+
 ## Full URLs in links
 
 **Done (`absolute-link-urls`, 2026-10-20).** Every link the API emits is an absolute URL: the

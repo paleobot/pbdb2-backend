@@ -45,8 +45,9 @@ header and save the result.
 - **A dropped connection means an incomplete file.** If the server fails partway through, the
   connection is aborted rather than the file ending early. Check that your client reports transfer
   errors.
-- **`include` is not available in CSV**, and is a 400. The only include today, `classification` on
-  taxa, adds a nested chain of containing taxa, which has no column form.
+- **`include` works where it has a column form.** `include=reference` on authorities adds the
+  reference's columns (below). `classification` on taxa adds a nested chain of containing taxa,
+  which has none, so it is a 400 in CSV.
 
 The file is UTF-8 with no byte order mark, has one header line, and follows RFC 4180: CRLF line
 ends, and fields quoted when they contain a comma, quote or line break. Line breaks inside comments
@@ -56,8 +57,8 @@ If Excel shows accented names wrongly, import the file as UTF-8 rather than open
 ## Columns
 
 Columns come from the resource's schema, in the order of its JSON fields, starting with `permid`.
-Every response from one resource has the same header, whatever the filter, even when there are no
-records. A field with no value is an empty cell.
+Every response from one resource with the same `include` has the same header, whatever the filter,
+even when there are no records. A field with no value is an empty cell.
 
 | JSON shape | CSV | Example column |
 |---|---|---|
@@ -68,9 +69,18 @@ records. A field with no value is an empty cell.
 | list of objects | one column per field, joined with `\|` in the same order | `authors.familyName`, `authors.givenName` |
 | list inside a list of objects | joined with `;` inside each `\|` part | `lithofacies.adjectives` |
 | list of links | permids only | `additionalReferences.permid` |
+| included link | every column of the linked record, under the link's name | `reference.publicationYear`, `reference.authors.familyName` |
 
 No column is an `href`, including an occurrence's `identification.href`: every URL can be built from
 the permids.
+
+**An included link.** With `include=reference`, an authorities CSV replaces `reference.permid` and
+`reference.title` with every column of a reference, in the references CSV's order and named under
+`reference.`: `reference.permid`, `reference.title`, `reference.publicationType`,
+`reference.authors.familyName`, `reference.authors.givenName`, `reference.publicationYear`, …,
+`reference.legacyIDs.oldpbdbID`, `reference.legacyIDs.pbotID`. Lists inside it follow the same rules
+(`reference.authors.familyName` is joined with `|`). This adds about 25 columns, so ask for it only
+when you need them.
 
 Lists of objects stay aligned: the n-th part of `authors.familyName` and of `authors.givenName` are
 the same author, and a missing value keeps its place (`A||C`).

@@ -68,6 +68,7 @@ src/
   lib/csv.js            CSV columns from a source's `out` variant, cells, RFC 4180 lines
   lib/ris.js            RIS records for references: TY by type, tags in a fixed order
   lib/export.js         a list read in a non-JSON format: page, ids, or streamed whole result
+  lib/link-includes.js  link includes: fills a link's stub with its target's record (one read per page)
   plugins/              autoloaded first (fastify-plugin wrapped, global)
     envelope.js         reply.sendData / reply.sendList → { data, meta, links }, + their schemas
     discovery.js        /, /api, /api/v1 index documents: children in data.resources
@@ -105,7 +106,7 @@ docs/                   design notes (e.g. response-envelope rationale)
   `application/x-research-info-systems` (RIS) on the list and, through
   `singleFormats`, on the single read, which sends one record as
   `<permid>.ris`. A single read never offers CSV. Serializers are built once per
-  route as `serializer(source, { baseHref })`; RIS uses `baseHref` for `UR`.
+  route (a list's once per include set) as `serializer(source, { baseHref, expand })`; RIS uses `baseHref` for `UR`.
   `negotiate()` (`lib/formats.js`) serves JSON unless the request ranks an
   offered format strictly above `application/json`. An
   `onRequest` hook in `app.js` sets `Vary: Accept` on every GET/HEAD and answers 406
@@ -210,16 +211,28 @@ docs/                   design notes (e.g. response-envelope rationale)
   `publicationCity` (`allWords`) and `bookType` (`eq`) on fields only some types
   allow. Those match on any type; their `note` (`allowedOn()`) names the types
   that allow the field. The text kinds use the `unaccent` extension (`db/02-core.sql`).
-- **Named includes:** a descriptor's `includes` (`{ name: { description, singleDefault? } }`)
+- **Named includes:** a descriptor's `includes` (`{ name: { description, link?, csv?, singleDefault? } }`)
   declares names a read accepts as one comma-separated `include` (list and single read alike).
   `normalizeQuery` splits it; the schema enumerates the names (an unknown, empty or repeated
   `include` is a 400), and `collectIncludes` hands the repository a `Set`. Each read has a default
-  include set: a list's is empty; a single read's is what its repository's `readHead` always
-  attaches (`singleDefault` only documents it). Asking for a default name changes nothing.
-  Any include in CSV/RIS is a 400 (`lib/export.js`). The document lifts each parameter's `style`
-  and `explode` out of its schema (`liftParameterFields`, `plugins/openapi.js`). Only taxa declares
-  one: `classification` (the `containingTaxa` chain). Rules: `docs/api-design-backlog.md`,
-  "Including related resources".
+  include set: a list's is empty; a single read's is its `singleDefault` names. Asking for a
+  default name changes nothing. Two kinds:
+  - a **link include** (`link: '<x-link property>'`) is filled by `withLinkIncludes`
+    (`lib/link-includes.js`), which wraps the route's repository: the page's distinct target
+    permids are read in ONE `readHeads({ ids, page: { limit: ids.length } })` of the target route's
+    own repository, and each stub is replaced by that record (a permid not returned keeps its stub;
+    `null` stays `null`). The wrapper applies `singleDefault` on `readHead`. With no database the
+    stub stays unfilled. `reference` on authorities (single read default) is the only one;
+  - an include its repository builds itself (`classification` on taxa, the `containingTaxa`
+    chain), where `singleDefault` only documents what `readHead` always attaches.
+  An include flagged `csv` is served in CSV; any other include in CSV/RIS is a 400
+  (`lib/export.js`). A CSV link include expands the link into its target's `out` columns under the
+  link's path (`csvColumns(source, { expand })`), so `listReadHandler` caches one serializer per
+  include set. A target some link include fills (`filledLinkTargets()`) gets every field of its
+  published component on its `<Target>Link` component, optional (`ReferenceLink`); other link
+  components stay `permid` + label + `href`. The document lifts each parameter's `style` and
+  `explode` out of its schema (`liftParameterFields`, `plugins/openapi.js`). Rules:
+  `docs/api-design-backlog.md`, "Including related resources".
 - **Strict query params:** an unrecognized query parameter is a **400** naming it,
   on single reads, lists and indexes alike. A filter *value* outside its field's
   inline enum in the payload source is also a 400 listing the legal values; a

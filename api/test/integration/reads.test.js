@@ -262,9 +262,10 @@ test('authority routes honour the out contract over real PostgreSQL, with hrefs'
   const app = build({ pg: ctx.pool });
   t.after(() => app.close());
 
+  // The single read fills the reference by default; this one's record is just its title.
   const single = (await app.inject({ method: 'GET', url: `/api/v1/authorities/${live}` })).json().data;
   assertAuthorityContract(single);
-  assert.deepEqual(single.reference, { title: 'Route ref', permid: titled.permid, href: `${BASE}/api/v1/references/${titled.permid}` });
+  assert.deepEqual(single.reference, { permid: titled.permid, title: 'Route ref', href: `${BASE}/api/v1/references/${titled.permid}` });
 
   const list = (await app.inject({ method: 'GET', url: `/api/v1/authorities?ids=${live},${orphaned}` })).json().data;
   for (const item of list) assertAuthorityContract(item);
@@ -273,6 +274,87 @@ test('authority routes honour the out contract over real PostgreSQL, with hrefs'
   const page = (await app.inject({ method: 'GET', url: '/api/v1/authorities?limit=100' })).json().data;
   assert.ok(page.length >= 2);
   for (const item of page) assertAuthorityContract(item);
+});
+
+// --- include=reference on authorities -------------------------------------
+
+const journalArticle = (n) => ({
+  title: `Included reference ${n}`,
+  authors: [{ familyName: 'Walcott', givenName: 'C. D.' }],
+  publicationType: 'journal article',
+  publicationYear: '1912',
+  journalTitle: 'Smithsonian Miscellaneous Collections',
+  legacyIDs: { oldpbdbID: String(n) },
+});
+
+/** A pool that records the text of each query it runs. */
+const recording = (pool) => {
+  const texts = [];
+  return { texts, query: (...args) => { texts.push(args[0]); return pool.query(...args); } };
+};
+
+test('include=reference fills the reference with its references-route record', async (t) => {
+  if (!ctx.available) return t.skip(ctx.reason);
+
+  const ref = await insertRef(ctx.pool, { permid: await mintPermid(ctx.pool, 'REF'), personId, reference: journalArticle(1) });
+  const gone = await insertRef(ctx.pool, { permid: await mintPermid(ctx.pool, 'REF'), personId, reference: journalArticle(2), removed: true });
+  const aut = await mintPermid(ctx.pool, 'AUT');
+  const orphan = await mintPermid(ctx.pool, 'AUT');
+  await insertAuthority(ctx.pool, { permid: aut, personId, referenceId: ref.id });
+  await insertAuthority(ctx.pool, { permid: orphan, personId, referenceId: gone.id });
+
+  const app = build({ pg: ctx.pool });
+  t.after(() => app.close());
+  const get = async (url) => (await app.inject({ method: 'GET', url })).json();
+
+  const target = (await get(`/api/v1/references/${ref.permid}`)).data;
+  const href = `${BASE}/api/v1/references/${ref.permid}`;
+
+  // The list: the stub by default, the full record on request.
+  const stub = (await get(`/api/v1/authorities?ids=${aut}`)).data[0];
+  assert.deepEqual(stub.reference, { permid: ref.permid, title: 'Included reference 1', href });
+  const listed = (await get(`/api/v1/authorities?ids=${aut},${orphan}&include=reference`)).data;
+  for (const item of listed) assertAuthorityContract(item);
+  const filled = listed.find((a) => a.permid === aut).reference;
+  assert.deepEqual(without(filled, ['href']), target);
+  assert.equal(filled.href, href);
+  assert.ok('legacyIDs' in filled);
+  // A removed reference stays null with the include.
+  assert.equal(listed.find((a) => a.permid === orphan).reference, null);
+
+  // The single read: filled by default, and equal to the ids read with the include.
+  for (const url of [`/api/v1/authorities/${aut}`, `/api/v1/authorities/${aut}?include=reference`]) {
+    const single = (await get(url)).data;
+    assertAuthorityContract(single);
+    assert.deepEqual(single, listed.find((a) => a.permid === aut), url);
+  }
+  assert.equal((await get(`/api/v1/authorities/${orphan}`)).data.reference, null);
+});
+
+test('a page citing more than 100 references fills every one, in one read', async (t) => {
+  if (!ctx.available) return t.skip(ctx.reason);
+
+  const mine = new Set();
+  for (let i = 0; i < 150; i++) {
+    const ref = await insertRef(ctx.pool, { permid: await mintPermid(ctx.pool, 'REF'), personId, reference: journalArticle(100 + i) });
+    const aut = await mintPermid(ctx.pool, 'AUT');
+    await insertAuthority(ctx.pool, { permid: aut, personId, referenceId: ref.id });
+    mine.add(aut);
+  }
+
+  const pg = recording(ctx.pool);
+  const app = build({ pg });
+  t.after(() => app.close());
+
+  const res = await app.inject({ method: 'GET', url: '/api/v1/authorities?limit=1000&include=reference' });
+  assert.equal(res.statusCode, 200);
+  const page = res.json().data.filter((a) => mine.has(a.permid));
+  assert.equal(page.length, 150);
+  for (const item of page) {
+    assertAuthorityContract(item);
+    assert.equal(item.reference.publicationType, 'journal article', item.permid);
+  }
+  assert.equal(pg.texts.filter((text) => text.includes('"reference" AS payload FROM "refs"')).length, 1);
 });
 
 test('reference routes honour the out contract over real PostgreSQL', async (t) => {

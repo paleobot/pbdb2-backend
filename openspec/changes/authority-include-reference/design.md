@@ -174,5 +174,18 @@ No data, DDL or deployment steps. Rollback is a revert; the single read returns 
 
 ## Open Questions
 
-None blocking. During apply, measure the single authority read's latency with and without the fill
-on localhost, and record it here.
+None blocking.
+
+Measured during apply (2026-12-10, localhost `pbdb`, warm, `curl` total time, median of 60 requests
+for one record and 15 for a page; `AUT-1-33`):
+
+| Read | Median | Min |
+|---|---|---|
+| `GET /authorities/AUT-1-33` (default fill) | 3.4–3.6 ms | 1.8–2.2 ms |
+| `GET /authorities?ids=AUT-1-33` (stub) | 2.8–3.1 ms | 1.5–1.6 ms |
+| `GET /authorities?limit=1000` (stub) | 17.7 ms | 12.2 ms |
+| `GET /authorities?limit=1000&include=reference` | 22.8 ms | 18.0 ms |
+
+The default fill costs the single read about half a millisecond. The 1,000-item page cites 298
+distinct references, all filled by one read; it costs about 5 ms more and grows from 449 kB to
+750 kB.

@@ -9,6 +9,8 @@ import { collectionSource } from '../../../payloadSchemas/collection.schema.js';
 import { referenceSource } from '../../../payloadSchemas/reference.schema.js';
 import { taxonSource } from '../../../payloadSchemas/taxon.schema.js';
 import { setupTestDb, seedPerson, mintPermids } from './helpers.js';
+import { linkExpansions } from '../../src/lib/link-includes.js';
+import { descriptorFor } from '../../src/lib/resource-tables.js';
 import { readCsv } from '../csv-parse.js';
 
 /**
@@ -114,7 +116,7 @@ after(async () => {
 /** Every record of a JSON list, following `links.next` at the largest page size. */
 async function allJsonRecords(path) {
   const records = [];
-  let url = `${path}?limit=${MAX_LIMIT}`;
+  let url = `${path}${path.includes('?') ? '&' : '?'}limit=${MAX_LIMIT}`;
   while (url) {
     const res = await app.inject({ method: 'GET', url });
     assert.equal(res.statusCode, 200, url);
@@ -176,4 +178,31 @@ test('flattened values read back as stored', async (t) => {
   assert.equal(taxon.rank, 'genus');
   assert.equal(taxon['authority.citation'], 'Author 1');
   assert.equal(taxon['accepted.permid'], taxon.permid);
+});
+
+test('authorities with include=reference: the reference columns, and the whole export is every JSON page', async (t) => {
+  if (!db.available) return t.skip(db.reason);
+
+  const one = readCsv((await app.inject({
+    method: 'GET', url: '/api/v1/authorities?limit=1&include=reference', headers: { accept: 'text/csv' },
+  })).body).records[0];
+  assert.equal(one.citation, 'Author 1');
+  assert.equal(one['reference.title'], 'Reference 1, "quoted"');
+  assert.equal(one['reference.publicationType'], 'journal article');
+  assert.equal(one['reference.authors.familyName'], 'Smith|Ab\\|cd');
+  assert.equal(one['reference.authors.givenName'], 'A|');
+  assert.equal(one['reference.publicationYear'], '2001');
+  assert.equal(one['reference.comments'], 'line one\nline two');
+  assert.equal('reference.href' in one, false);
+
+  // Unbounded: each batch of MAX_LIMIT cites MAX_LIMIT distinct references, all filled.
+  const path = '/api/v1/authorities?include=reference';
+  const res = await app.inject({ method: 'GET', url: path, headers: { accept: 'text/csv' } });
+  assert.equal(res.statusCode, 200);
+  const json = await allJsonRecords(path);
+  assert.equal(json.length, N);
+  const { includes } = descriptorFor('authorities');
+  const serializer = csvSerializer(authoritySource, linkExpansions(authoritySource, includes, ['reference']));
+  assert.equal(res.body, serializer.header() + json.map(serializer.record).join(''));
+  assert.ok(readCsv(res.body).records.every((r) => r['reference.publicationYear'] === '2001'));
 });

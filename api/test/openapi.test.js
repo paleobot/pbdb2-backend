@@ -96,6 +96,31 @@ test('an include is documented as a comma-separated array of its names, on the l
   assert.equal(doc.paths['/api/v1/schemas/{permid}'].get.parameters?.some((p) => p.name === 'include') ?? false, false);
 });
 
+test('authorities document the reference include, a default on the single read only', () => {
+  const list = doc.paths['/api/v1/authorities'].get.parameters.find((p) => p.name === 'include');
+  const single = doc.paths['/api/v1/authorities/{permid}'].get.parameters.find((p) => p.name === 'include');
+  for (const include of [list, single]) {
+    assert.deepEqual(include.schema.items.enum, ['reference']);
+    assert.equal(include.style, 'form');
+    assert.equal(include.explode, false);
+    assert.match(include.description, /full record/);
+  }
+  assert.match(single.description, /always includes `reference`/);
+  assert.doesNotMatch(list.description, /always includes/);
+});
+
+test('ReferenceLink carries the reference\'s fields, optional; AuthorityLink stays a link', () => {
+  const schemas = doc.components.schemas;
+  const reference = schemas.ReferenceLink;
+  for (const field of ['permid', 'title', 'href', 'publicationType', 'authors', 'publicationYear', 'doi', 'legacyIDs']) {
+    assert.ok(field in reference.properties, field);
+  }
+  assert.deepEqual(reference.required, ['permid']);
+  assert.match(reference.description, /When the read includes the reference/);
+  assert.deepEqual(Object.keys(schemas.AuthorityLink.properties), ['permid', 'citation', 'href']);
+  assert.doesNotMatch(schemas.AuthorityLink.description, /includes/);
+});
+
 const RIS = 'application/x-research-info-systems';
 const JSON_CSV = ['application/json', 'text/csv'];
 

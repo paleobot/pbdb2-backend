@@ -34,6 +34,7 @@ import { stateSource } from '../../../payloadSchemas/state.schema.js';
 import { taxonSource } from '../../../payloadSchemas/taxon.schema.js';
 import { occurrenceSource } from '../../../payloadSchemas/occurrence.schema.js';
 import { identificationSource } from '../../../payloadSchemas/identification.schema.js';
+import { filledLinkTargets } from './link-includes.js';
 
 /** A link target route group → the singular its component is named for. */
 const LINK_TARGET_NAMES = { references: 'Reference', authorities: 'Authority', collections: 'Collection', taxa: 'Taxon' };
@@ -193,6 +194,21 @@ export function publishedComponents() {
     required: ['permid', 'name', 'rank', 'href', 'containingTaxa'],
     additionalProperties: false,
   };
+
+  // A link an include fills (`reference` on authorities) carries its target's
+  // whole record, so its component also describes every field of the target's,
+  // optional: one component for the link with and without the include.
+  const published = [collection, reference, authority, schema, character, state, taxon, occurrence, identification];
+  for (const target of filledLinkTargets()) {
+    const link = links.get(target)?.schema;
+    const full = published.find((component) => component.$id === LINK_TARGET_NAMES[target]);
+    if (!link || !full) throw new Error(`No published link or component for the filled link target '${target}'`);
+    const extra = Object.entries(full.properties).filter(([key]) => !(key in link.properties));
+    link.properties = { ...link.properties, ...structuredClone(Object.fromEntries(extra)) };
+    link.description +=
+      ` When the read includes the ${LINK_TARGET_NAMES[target].toLowerCase()}, the link also carries every field ` +
+      `of its full record, as \`…/api/v1/${target}/{permid}\` returns it; otherwise only these three.`;
+  }
 
   return [
     ...[...links.values()].map((link) => link.schema),

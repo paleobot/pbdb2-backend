@@ -134,3 +134,19 @@ test('an undeclared key is not exported', () => {
   const line = lineFor(referenceSource, { permid: 'REF-1-00', notInTheSchema: 'secret' });
   assert.ok(!line.includes('secret'));
 });
+
+test('an expanded link gives its target\'s columns under its path, in the target\'s order, with no href', () => {
+  const expanded = csvColumns(authoritySource, { expand: { reference: referenceSource } }).map((c) => c.name);
+  const target = names(referenceSource).map((name) => `reference.${name}`);
+  assert.deepEqual(expanded, ['permid', 'citation', ...target, 'descriptors', 'year', 'publishedInReference', 'legacyIDs.oldpbdbIDs']);
+  assert.deepEqual(target.slice(0, 2), ['reference.permid', 'reference.title']);
+  assert.equal(expanded.includes('reference.href'), false);
+
+  // Arrays inside the expanded link start at the outermost separator.
+  const serializer = csvSerializer(authoritySource, { expand: { reference: referenceSource } });
+  const [fields] = parseCsv(serializer.record({
+    reference: { permid: 'REF-1-00', authors: [{ familyName: 'Smith' }, { familyName: 'Jo|nes' }] },
+  }));
+  assert.equal(fields[expanded.indexOf('reference.authors.familyName')], 'Smith|Jo\\|nes');
+  assert.equal(fields[expanded.indexOf('reference.permid')], 'REF-1-00');
+});

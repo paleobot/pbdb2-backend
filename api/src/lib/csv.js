@@ -17,6 +17,12 @@
  * a link inside an array gives only its permid. No other `href` is a column
  * either (an occurrence's embedded identification has one): a CSV row carries
  * permids, from which every URL is derived.
+ *
+ * A link whose include is in the request's include set is EXPANDED: instead of
+ * its permid and label, it gives every column of its target's `out` variant under
+ * the link's path (`reference.permid`, `reference.title`, `reference.authors.familyName`,
+ * …), by these same rules. The columns then depend on the include set, still never
+ * on the rows.
  */
 
 import { deriveVariant } from '../../../payloadSchemas/lib/variants.js';
@@ -33,20 +39,25 @@ const isArray = (schema) => typesOf(schema).includes('array');
  * The columns of `source`, in schema order.
  *
  * @param {object} source  annotated payload source
+ * @param {{ expand?: Record<string, object> }} [opts]  links to expand: the link's
+ *   dotted path → its target's annotated payload source
  * @returns {{ name: string, path: string[] }[]}
  */
-export function csvColumns(source) {
+export function csvColumns(source, { expand = {} } = {}) {
   const columns = [];
-  walk(deriveVariant(source, 'out'), [], 0, columns);
+  walk(deriveVariant(source, 'out'), [], 0, columns, expand);
   return columns;
 }
 
-function walk(schema, path, depth, columns) {
+function walk(schema, path, depth, columns, expand = {}) {
   for (const [name, prop] of Object.entries(schema.properties ?? {})) {
     if (name === 'href') continue;
     const at = [...path, name];
+    const target = prop['x-link'] && expand[at.join('.')];
 
-    if (prop['x-link']) {
+    if (target) {
+      walk(deriveVariant(target, 'out'), at, depth, columns);
+    } else if (prop['x-link']) {
       columns.push(column([...at, 'permid']));
       if (depth === 0) columns.push(column([...at, prop['x-link'].label]));
     } else if (isArray(prop)) {
@@ -55,10 +66,10 @@ function walk(schema, path, depth, columns) {
       }
       const items = prop.items ?? {};
       if (items['x-link']) columns.push(column([...at, ARRAY, 'permid']));
-      else if (items.properties) walk(items, [...at, ARRAY], depth + 1, columns);
+      else if (items.properties) walk(items, [...at, ARRAY], depth + 1, columns, expand);
       else columns.push(column([...at, ARRAY]));
     } else if (prop.properties) {
-      walk(prop, at, depth, columns);
+      walk(prop, at, depth, columns, expand);
     } else {
       columns.push(column(at));
     }
@@ -107,10 +118,11 @@ const line = (fields) => `${fields.map(csvField).join(',')}\r\n`;
  * The CSV serializer for a resource: its header line, and one line per record.
  *
  * @param {object} source  annotated payload source
+ * @param {{ expand?: Record<string, object> }} [opts]  links to expand (see csvColumns)
  * @returns {{ columns: { name: string, path: string[] }[], header: () => string, record: (r: object) => string }}
  */
-export function csvSerializer(source) {
-  const columns = csvColumns(source);
+export function csvSerializer(source, { expand } = {}) {
+  const columns = csvColumns(source, { expand });
   const header = line(columns.map((c) => c.name));
   return {
     columns,

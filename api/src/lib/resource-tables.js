@@ -56,8 +56,15 @@
  *
  * @typedef {object} Include
  * @property {string} description  what the include adds to each record, for the parameter's description
+ * @property {string} [link]  a LINK include: the source property it fills (an `x-link` property,
+ *   whose annotation names the target). The link-include wrapper (link-includes.js) replaces the
+ *   stub with the target's record. Absent for an include the resource's repository builds itself
+ *   (`classification`).
+ * @property {boolean} [csv]  the include fits the CSV column model (csv-output); a CSV request
+ *   with an include lacking it is a 400
  * @property {boolean} [singleDefault]  the single read carries it without being asked (its default
- *   include set). Documentation only: the repository's `readHead` is what attaches it.
+ *   include set). For a link include the wrapper applies it; for an include its repository builds
+ *   itself it is documentation, and the repository's `readHead` is what attaches it.
  */
 
 import { authoritySource } from '../../../payloadSchemas/authority.schema.js';
@@ -184,6 +191,15 @@ export const RESOURCE_DESCRIPTORS = {
     table: 'authorities',
     jsonbColumn: 'authority',
     source: authoritySource,
+    // A list page cites ~300 references, so only the single read fills it by default.
+    includes: {
+      reference: {
+        description: "the reference's full record, as `GET /references/{permid}` returns it",
+        link: 'reference',
+        singleDefault: true,
+        csv: true,
+      },
+    },
   },
   collections: {
     table: 'collections',

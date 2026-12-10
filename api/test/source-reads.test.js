@@ -32,12 +32,23 @@ const REFS_ROWS = [
   { k: '12', v: 'ref-12', l0: 'Withdrawn', removed: true },
 ];
 
+// The references route's own head rows, read when the single authority read fills
+// its reference (include=reference, its default).
+const REFERENCE_HEADS = [
+  { permid: 'ref-7', payload: { publicationType: 'journal article', title: 'Fossil leaves', publicationYear: '1974' } },
+  { permid: 'ref-9', payload: { publicationType: 'other', publicationYear: '1990' } },
+];
+
 function fakePg() {
   const calls = [];
   return {
     calls,
     query: async (text, values) => {
       calls.push({ text, values });
+      if (text.includes('"reference" AS payload FROM "refs"')) {
+        const ids = new Set(values[0]);
+        return { rows: REFERENCE_HEADS.filter((r) => ids.has(r.permid)) };
+      }
       if (text.includes('FROM "refs"')) {
         const ids = new Set(values[0]);
         return { rows: REFS_ROWS.filter((r) => ids.has(r.k)) };
@@ -52,7 +63,7 @@ function fakePg() {
   };
 }
 
-test('single read is the merged payload with a hydrated reference link', async (t) => {
+test('single read is the merged payload with its reference filled in', async (t) => {
   const pg = fakePg();
   const app = build({ pg });
   t.after(() => app.close());
@@ -67,17 +78,26 @@ test('single read is the merged payload with a hydrated reference link', async (
     descriptors: ['Green'],
     year: '1974',
     publishedInReference: true,
-    reference: { permid: 'ref-7', title: 'Fossil leaves', href: `${BASE}/api/v1/references/ref-7` },
+    reference: {
+      permid: 'ref-7',
+      title: 'Fossil leaves',
+      publicationType: 'journal article',
+      publicationYear: '1974',
+      href: `${BASE}/api/v1/references/ref-7`,
+    },
   });
 
   // The head query selects the column merge needs, with no link sub-select; one
-  // lookup query reads only the ref the row cites.
-  const [head, refs] = pg.calls;
+  // lookup query reads only the ref the row cites; the fill reads that reference's
+  // head through the references repository.
+  const [head, refs, fill] = pg.calls;
   assert.match(head.text, /^SELECT permid, "authority" AS payload, "reference_id" FROM "authorities"/);
   assert.equal(head.text.includes('json_build_object'), false);
   assert.match(refs.text, /FROM "refs" WHERE succeeded_by_id IS NULL AND "id" = ANY\(\$1\)$/);
   assert.deepEqual(refs.values, [['7']]);
-  assert.equal(pg.calls.length, 2);
+  assert.match(fill.text, /^SELECT permid, "reference" AS payload FROM "refs" WHERE .* permid = ANY\(\$1\)/);
+  assert.deepEqual(fill.values, [['ref-7'], 2]);
+  assert.equal(pg.calls.length, 3);
 });
 
 test('list items honour the contract: titled, untitled and removed references', async (t) => {

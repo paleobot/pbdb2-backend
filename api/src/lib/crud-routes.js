@@ -5,6 +5,7 @@ import { pageLinks } from './cursor.js';
 import { singleEnvelope, listEnvelope } from '../plugins/envelope.js';
 import { FORMATS, JSON_TYPE, negotiate } from './formats.js';
 import { sendExport } from './export.js';
+import { linkExpansions } from './link-includes.js';
 
 /** Marks a route the API description leaves out; discovery skips it too. */
 const HIDDEN = { hide: true };
@@ -82,7 +83,7 @@ export function registerCrudRoutes(
     schema: listRouteSchema({ filters, source, includes, component, hidden, formats }),
     config: { formats },
   };
-  fastify.get('/', list, listReadHandler(fastify, { type, stub, repository, hydrate, filters, formats, exportSource }));
+  fastify.get('/', list, listReadHandler(fastify, { type, stub, repository, hydrate, filters, includes, formats, exportSource }));
 
   // Single read. It takes no filters and no pagination, so its schema recognizes
   // only `include`, and only when the resource declares includes — but it is
@@ -189,6 +190,25 @@ function buildSerializers(fastify, formats, exportSource) {
   return Object.fromEntries(formats.map((f) => [f, FORMATS[f].serializer(exportSource, { baseHref })]));
 }
 
+/**
+ * A list's serializer for a format and include set. A CSV-capable link include
+ * expands its link into the target's columns (csv.js), so the serializer, and its
+ * header, is a function of the include set only. Each is built once, on first use,
+ * keyed by the format and the sorted names of the link includes it expands.
+ *
+ * @returns {(mediaType: string, includes?: Set<string>) => object}
+ */
+function serializersByIncludes(fastify, formats, exportSource, includeDefs) {
+  const baseHref = fastify.publicBaseUrl + fastify.prefix;
+  const cache = new Map();
+  return (mediaType, includes) => {
+    const { names, expand } = linkExpansions(exportSource, includeDefs, includes);
+    const key = `${mediaType} ${names.join(',')}`;
+    if (!cache.has(key)) cache.set(key, FORMATS[mediaType].serializer(exportSource, { baseHref, expand }));
+    return cache.get(key);
+  };
+}
+
 /** How the description words each non-JSON format a read offers. */
 const FORMAT_DOCS = {
   'text/csv':
@@ -196,7 +216,8 @@ const FORMAT_DOCS = {
     'record. Without `limit` the response holds the whole result, streamed; with `limit` it is one page, ' +
     'and further pages are in the `Link` header. Columns come from the record schema: nested fields as ' +
     'dotted paths, array elements joined with `|` (an array inside one with `;`), and `\\`, `|` and `;` ' +
-    'inside an element escaped with `\\`. A link gives its permid and label.',
+    'inside an element escaped with `\\`. A link gives its permid and label; an included link gives every ' +
+    'column of the linked record, under the link\'s name.',
   'application/x-research-info-systems':
     'RIS, for reference managers, when `Accept` ranks `application/x-research-info-systems` above ' +
     '`application/json`. One record per reference, from `TY` to `ER`, records separated by a blank line; ' +
@@ -273,14 +294,17 @@ export function singleRouteSchema({ component, hidden = false, formats = [], inc
  * @param {import('fastify').FastifyInstance} fastify
  * @param {{ type: string, stub: () => object,
  *   repository?: { readHeads: (criteria?: object) => Promise<{ records: object[], hasMore: boolean }> },
- *   hydrate: (record: object) => object, filters?: object }} opts
+ *   hydrate: (record: object) => object, filters?: object,
+ *   includes?: Record<string, import('./resource-tables.js').Include>,
+ *   formats?: string[], exportSource?: object }} opts
  */
 export function listReadHandler(
   fastify,
-  { type, stub, repository, hydrate, filters: filterDefs, formats = [], exportSource },
+  { type, stub, repository, hydrate, filters: filterDefs, includes: includeDefs = {}, formats = [], exportSource },
 ) {
-  // Each offered format's serializer, built once: its columns come from the schema.
-  const serializers = buildSerializers(fastify, formats, exportSource);
+  // Each offered format's serializer, built once per include set: its columns come
+  // from the schema and the links the include set expands.
+  const serializerFor = serializersByIncludes(fastify, formats, exportSource, includeDefs);
 
   return async function listRead(request, reply) {
     const filters = collectListFilters(request.query, fastify.httpErrors, filterDefs);
@@ -288,7 +312,8 @@ export function listReadHandler(
     const mediaType = negotiate(request.headers.accept, formats);
     if (mediaType !== JSON_TYPE) {
       return sendExport(fastify, request, reply, {
-        mediaType, serializer: serializers[mediaType], filters, repository, stub, hydrate,
+        mediaType, serializer: serializerFor(mediaType, filters.includes), filters, repository, stub, hydrate,
+        includeDefs,
       });
     }
 
