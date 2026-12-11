@@ -43,3 +43,12 @@ fossil was described, use `reference`; to cite its current name, `identification
 
 Filters combine (AND), and combine with `ids` and paging. A value that is not a permid of the
 filter's prefix is a 400; a well-formed permid that names nothing gives an empty list.
+
+Every collection links to this list and says how long it is. The last field of each collection
+record is `occurrences: { count, href }`:
+- `href` is `…/api/v1/occurrences?collection=<its permid>`;
+- `count` is the number of occurrences that `href` lists.
+
+A collection with no occurrences has `count: 0`, and its `href` returns an empty first page. The
+collections CSV has the count as its last column, `occurrences.count`, and no column for the
+`href`.

@@ -50,7 +50,9 @@ before(async () => {
 
   const c1 = await insertCollection(pool, { permid: await mintPermid(pool, 'COL'), personId, referenceId: r1.id, collection: { name: 'Quarry one' } });
   const c2 = await insertCollection(pool, { permid: await mintPermid(pool, 'COL'), personId, referenceId: r1.id, collection: { name: 'Quarry two' } });
-  Object.assign(f, { c1: c1.permid, c2: c2.permid });
+  // c3: no occurrence cites it.
+  const c3 = await insertCollection(pool, { permid: await mintPermid(pool, 'COL'), personId, referenceId: r1.id, collection: { name: 'Quarry three' } });
+  Object.assign(f, { c1: c1.permid, c2: c2.permid, c3: c3.permid });
 
   // A genus, a species in it, and a junior synonym of the species; plus a
   // registered permid with no taxa row (the orphan).
@@ -166,6 +168,55 @@ test('the list pages in permid order; ids reads a set; unknown permids are 404s'
 
   assert.equal((await get('/api/v1/occurrences/OCC-1-00')).statusCode, 404);
   assert.equal((await get(`/api/v1/occurrences/${f.aReid}`)).statusCode, 404, 'a reidentification is not an occurrence');
+});
+
+// ---------- a collection's occurrences link ----------
+
+test('a collection counts and links to its occurrences; following the link lists exactly them', async (t) => {
+  if (!db.available) return t.skip(db.reason);
+  const follow = async (href) => {
+    assert.ok(href.startsWith(BASE), href);
+    const res = await get(href.slice(BASE.length));
+    assert.equal(res.statusCode, 200, href);
+    assertEnvelope('list', 'Occurrence', res.json());
+    return res.json().data;
+  };
+  const href = (permid) => `${BASE}/api/v1/occurrences?collection=${permid}`;
+
+  const single = await get(`/api/v1/collections/${f.c1}`);
+  assert.equal(single.statusCode, 200);
+  assertEnvelope('single', 'Collection', single.json());
+  const one = single.json().data;
+  assert.deepEqual(one.occurrences, { count: 2, href: href(f.c1) });
+  assert.equal(Object.keys(one).at(-1), 'occurrences');
+  const listed = await follow(one.occurrences.href);
+  assert.deepEqual(listed.map((o) => o.permid), [f.a, f.b]);
+  for (const occurrence of listed) assert.equal(occurrence.collection.permid, f.c1);
+
+  const ids = (await get(`/api/v1/collections?ids=${f.c1},${f.c2},${f.c3}`)).json();
+  assertEnvelope('list', 'Collection', ids);
+  assert.equal(ids.data.length, 3);
+  const expected = { [f.c1]: 2, [f.c2]: 3, [f.c3]: 0 };
+  for (const item of ids.data) {
+    assert.deepEqual(item.occurrences, { count: expected[item.permid], href: href(item.permid) });
+    assert.equal((await follow(item.occurrences.href)).length, item.occurrences.count, 'the count is what the link lists');
+  }
+
+  const none = (await get(`/api/v1/collections/${f.c3}`)).json().data;
+  assert.deepEqual(none.occurrences, { count: 0, href: href(f.c3) }, 'present with no occurrences');
+  assert.deepEqual(await follow(none.occurrences.href), [], 'an empty first page');
+});
+
+test('the collections CSV carries each collection\'s occurrence count', async (t) => {
+  if (!db.available) return t.skip(db.reason);
+  const res = await get(`/api/v1/collections?ids=${f.c1},${f.c2},${f.c3}`, { accept: 'text/csv' });
+  assert.equal(res.statusCode, 200);
+  const { header, records } = readCsv(res.body);
+  assert.equal(header.at(-1), 'occurrences.count');
+  assert.deepEqual(
+    Object.fromEntries(records.map((record) => [record.permid, record['occurrences.count']])),
+    { [f.c1]: '2', [f.c2]: '3', [f.c3]: '0' },
+  );
 });
 
 // ---------- 7.3 filters ----------

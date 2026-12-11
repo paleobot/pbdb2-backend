@@ -313,3 +313,26 @@ export function occurrenceRepository(fastify) {
   if (!fastify.hasDecorator('pg')) return undefined;
   return makeOccurrenceRepository({ pg: fastify.pg });
 }
+
+/**
+ * The number of occurrences of each collection, in one query: the `collection`
+ * filter's join (each permid's head row, COLLECTION_ID_SQL), so a count is exactly
+ * how many items `/occurrences?collection=<permid>` lists. A permid with none, or
+ * naming no collection, is absent from the map; an empty set makes no query.
+ * (openspec/changes/collection-occurrences-link/design.md, D5)
+ *
+ * @param {{ query: Function }} pg
+ * @param {string[]} permids  collection permids
+ * @returns {Promise<Map<string, number>>}
+ */
+export async function countOccurrencesByCollection(pg, permids) {
+  if (permids.length === 0) return new Map();
+  const { rows } = await pg.query(
+    'SELECT c.permid, count(*)::int AS count' +
+      ' FROM collections c JOIN occurrences o ON o.collection_id = c.id' +
+      ' WHERE c.permid = ANY($1) AND c.succeeded_by_id IS NULL' +
+      ' GROUP BY c.permid',
+    [permids],
+  );
+  return new Map(rows.map((row) => [row.permid, row.count]));
+}

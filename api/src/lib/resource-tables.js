@@ -42,6 +42,8 @@
  * @property {object} [source]       annotated payload source (payloadSchemas/). When present,
  *   reads are built with merge() and links come from the source's x-link properties
  *   and items, so the descriptor declares no `links`.
+ * @property {object} [exportSource] the source CSV columns come from, when it is not `source`:
+ *   collections add the `occurrences.count` their route attaches
  * @property {ChildTable[]} [children] child tables merge() reads for a source-backed
  *   resource, each keyed back to the parent row by `fk`. Which column joins a child
  *   table to its parent is a fact about tables, so it lives here, not in the source.
@@ -227,6 +229,15 @@ export const RESOURCE_DESCRIPTORS = {
     table: 'collections',
     jsonbColumn: 'collection',
     source: collectionSource,
+    // CSV columns: the source's, then the occurrence count the collections
+    // route attaches (`occurrences.count`; its `href` has no column).
+    exportSource: {
+      ...collectionSource,
+      properties: {
+        ...collectionSource.properties,
+        occurrences: { type: 'object', readOnly: true, properties: { count: { type: 'integer', minimum: 0 } } },
+      },
+    },
     children: [{ table: 'additional_collection_refs', fk: 'collection_id' }],
     includes: REFERENCE_INCLUDES,
   },

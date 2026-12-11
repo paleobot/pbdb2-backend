@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { build, DEFAULT_PUBLIC_BASE_URL as BASE } from '../src/app.js';
 import { assertPublished, assertEnvelope } from './published.js';
+import { readCsv } from './csv-parse.js';
 import { authoritySource } from '../../payloadSchemas/authority.schema.js';
 import { collectionSource } from '../../payloadSchemas/collection.schema.js';
 import { referenceSource } from '../../payloadSchemas/reference.schema.js';
@@ -174,12 +175,18 @@ const CHILD_ROWS = [
   { parent: '103', id: '41', reference_id: '12' },
 ];
 
+// col-3 has none, so the count query doesn't return it.
+const OCCURRENCE_COUNTS = { 'col-1': 2, 'col-2': 5 };
+
 function collectionsPg() {
   const calls = [];
   return {
     calls,
     query: async (text, values) => {
       calls.push({ text, values });
+      if (text.includes('JOIN occurrences')) {
+        return { rows: values[0].filter((p) => p in OCCURRENCE_COUNTS).map((permid) => ({ permid, count: OCCURRENCE_COUNTS[permid] })) };
+      }
       if (text.includes('FROM "refs"')) {
         const ids = new Set(values[0]);
         return { rows: REFS_ROWS.filter((r) => ids.has(r.k)) };
@@ -213,14 +220,15 @@ test('collection single read: coordinates, a primary repeated among the addition
     location: { ...place, coordinates: { latitude: 45.5, longitude: -110.25 } },
     primaryReference: ref('ref-7', 'Fossil leaves'),
     additionalReferences: [ref('ref-7', 'Fossil leaves'), ref('ref-9')],
+    occurrences: { count: 2, href: `${BASE}/api/v1/occurrences?collection=col-1` },
   });
 
-  // Four queries: the head (location through its codec's expression, and id to
-  // find child rows), its child rows, only the refs they and the row cite, and the
-  // primary reference's fill (the single read's default include). This fake serves
-  // no reference heads, so the primary keeps its stub; reference-includes.test.js
-  // covers the filled shape.
-  const [head, children, refs, fill] = pg.calls;
+  // Five queries: the head (location through its codec's expression, and id to
+  // find child rows), its child rows, only the refs they and the row cite, the
+  // primary reference's fill (the single read's default include), and the
+  // occurrence count. This fake serves no reference heads, so the primary keeps
+  // its stub; reference-includes.test.js covers the filled shape.
+  const [head, children, refs, fill, count] = pg.calls;
   assert.match(head.text, /^SELECT permid, "collection" AS payload, id, ST_AsGeoJSON\("location"\)::json AS "location", "reference_id" FROM "collections"/);
   assert.equal(head.text.includes('json_build_object'), false);
   assert.equal(children.text, 'SELECT "collection_id" AS parent, "id", "reference_id" FROM "additional_collection_refs" WHERE "collection_id" = ANY($1) ORDER BY id');
@@ -228,7 +236,9 @@ test('collection single read: coordinates, a primary repeated among the addition
   assert.deepEqual([...refs.values[0]].sort(), ['7', '9']);
   assert.match(fill.text, /^SELECT permid, "reference" AS payload FROM "refs"/);
   assert.deepEqual(fill.values[0], ['ref-7']);
-  assert.equal(pg.calls.length, 4);
+  assert.match(count.text, /FROM collections c JOIN occurrences o ON o.collection_id = c.id/);
+  assert.deepEqual(count.values, [['col-1']]);
+  assert.equal(pg.calls.length, 5);
 });
 
 test('collection list: no coordinates, no child rows, and removed references', async (t) => {
@@ -276,6 +286,82 @@ test('collection stub read honours the contract (no DB configured)', async (t) =
   assert.equal(data.primaryReference.href, `${BASE}/api/v1/references/ref-00000000`);
   assert.equal('country' in data || 'state' in data, false);
   assertCollectionContract((await app.inject({ method: 'GET', url: '/api/v1/collections' })).json().data);
+});
+
+// ---------- collection → occurrences ----------
+
+const occurrences = (permid, count) => ({ count, href: `${BASE}/api/v1/occurrences?collection=${permid}` });
+const countQueries = (pg) => pg.calls.filter((c) => c.text.includes('JOIN occurrences'));
+
+test('every collection read carries its occurrence count and link, last', async (t) => {
+  const pg = collectionsPg();
+  const app = build({ pg });
+  t.after(() => app.close());
+
+  const single = (await app.inject({ method: 'GET', url: '/api/v1/collections/col-2' })).json().data;
+  assert.deepEqual(single.occurrences, occurrences('col-2', 5));
+  assert.deepEqual(Object.keys(single).at(-1), 'occurrences');
+  assert.deepEqual(Object.keys(single.occurrences), ['count', 'href']);
+
+  const expected = { 'col-1': 2, 'col-2': 5, 'col-3': 0 };
+  for (const url of ['/api/v1/collections', '/api/v1/collections?ids=col-1,col-3']) {
+    const { data } = (await app.inject({ method: 'GET', url })).json();
+    assertCollectionContract(data);
+    assert.ok(data.length > 1);
+    for (const item of data) {
+      assert.deepEqual(item.occurrences, occurrences(item.permid, expected[item.permid]));
+      assert.equal(Object.keys(item).at(-1), 'occurrences');
+    }
+  }
+});
+
+test('one count query per read, for its permids', async (t) => {
+  const pg = collectionsPg();
+  const app = build({ pg });
+  t.after(() => app.close());
+
+  await app.inject({ method: 'GET', url: '/api/v1/collections' });
+  assert.equal(countQueries(pg).length, 1);
+  assert.deepEqual([...countQueries(pg)[0].values[0]].sort(), ['col-1', 'col-2', 'col-3']);
+
+  pg.calls.length = 0;
+  await app.inject({ method: 'GET', url: '/api/v1/collections?ids=col-3,col-1' });
+  assert.equal(countQueries(pg).length, 1);
+  assert.deepEqual([...countQueries(pg)[0].values[0]].sort(), ['col-1', 'col-3']);
+});
+
+test('the stub collection counts no occurrences (no DB configured)', async (t) => {
+  const app = build();
+  t.after(() => app.close());
+
+  const { data } = (await app.inject({ method: 'GET', url: '/api/v1/collections/col-x' })).json();
+  assertCollectionContract(data);
+  assert.deepEqual(data.occurrences, occurrences('col-x', 0));
+  assertCollectionContract((await app.inject({ method: 'GET', url: '/api/v1/collections' })).json().data);
+});
+
+test('the occurrences link follows the public base URL', async (t) => {
+  const app = build({ pg: collectionsPg(), publicBaseUrl: 'https://api.example.org' });
+  t.after(() => app.close());
+
+  const { data } = (await app.inject({ method: 'GET', url: '/api/v1/collections/col-1' })).json();
+  assert.equal(data.occurrences.href, 'https://api.example.org/api/v1/occurrences?collection=col-1');
+});
+
+test('the collections CSV ends with occurrences.count, and has no link column', async (t) => {
+  const app = build({ pg: collectionsPg() });
+  t.after(() => app.close());
+
+  const res = await app.inject({ method: 'GET', url: '/api/v1/collections?limit=10', headers: { accept: 'text/csv' } });
+  assert.equal(res.statusCode, 200);
+  const { header, records } = readCsv(res.body);
+  assert.equal(header.at(-1), 'occurrences.count');
+  assert.deepEqual(header.filter((name) => name.startsWith('occurrences')), ['occurrences.count']);
+  assert.equal(res.body.includes('/api/v1/occurrences'), false);
+  assert.deepEqual(
+    Object.fromEntries(records.map((record) => [record.permid, record['occurrences.count']])),
+    { 'col-1': '2', 'col-2': '5', 'col-3': '0' },
+  );
 });
 
 // ---------- references ----------
@@ -567,13 +653,16 @@ test('schema stub reads honour the contract (no DB configured)', async (t) => {
 // asserted directly (api-foundation, "Response entities present permid first").
 const SOURCES_BY_ROUTE = [
   { route: 'authorities', id: 'aut-1', source: authoritySource, label: 'citation', pg: fakePg },
-  { route: 'collections', id: 'col-1', source: collectionSource, label: 'name', pg: collectionsPg },
+  { route: 'collections', id: 'col-1', source: collectionSource, label: 'name', pg: collectionsPg, appended: ['occurrences'] },
   { route: 'references', id: 'ref-1', source: referenceSource, label: 'title', pg: referencesPg },
   { route: 'schemas', id: 'sch-1', source: schemaSource, label: 'title', pg: schemasPg },
 ];
 
-function assertFieldOrder(record, { source, label }, extras = []) {
-  const keys = Object.keys(record).filter((k) => !extras.includes(k));
+// `appended` keys are composed by the API after the source's fields, in order.
+function assertFieldOrder(record, { source, label }, appended = []) {
+  const all = Object.keys(record);
+  const keys = all.slice(0, all.length - appended.length);
+  assert.deepEqual(all.slice(keys.length), appended);
   assert.deepEqual(keys, Object.keys(source.properties).filter((k) => k in record));
   assert.deepEqual(keys.slice(0, 2), ['permid', label]);
 }
@@ -585,9 +674,10 @@ for (const entry of SOURCES_BY_ROUTE) {
 
     assert.equal(Object.keys(entry.source.properties).at(-1), 'legacyIDs');
     const single = (await app.inject({ method: 'GET', url: `/api/v1/${entry.route}/${entry.id}` })).json().data;
-    assertFieldOrder(single, entry, ['characters']);
+    const appended = entry.appended ?? [];
+    assertFieldOrder(single, entry, entry.route === 'schemas' ? [...appended, 'characters'] : appended);
     const [item] = (await app.inject({ method: 'GET', url: `/api/v1/${entry.route}?ids=${entry.id}` })).json().data;
-    assertFieldOrder(item, entry);
+    assertFieldOrder(item, entry, appended);
   });
 }
 

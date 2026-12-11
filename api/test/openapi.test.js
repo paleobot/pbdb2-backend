@@ -229,6 +229,18 @@ test('links are named components; a dictionary field is named, not enumerated', 
   assert.match(lithology.description, /lithologies vocabulary; curators may add terms/);
 });
 
+test('Collection publishes its occurrences: read-only, count and href required, not itself required', () => {
+  const { Collection } = doc.components.schemas;
+  const { occurrences } = Collection.properties;
+  assert.equal(occurrences.readOnly, true);
+  assert.equal(occurrences.type, 'object');
+  assert.deepEqual(occurrences.required, ['count', 'href']);
+  assert.deepEqual(Object.keys(occurrences.properties), ['count', 'href']);
+  assert.equal(occurrences.properties.count.type, 'integer');
+  assert.equal(occurrences.additionalProperties, false);
+  assert.equal(Collection.required?.includes('occurrences') ?? false, false);
+});
+
 test('two labels for one link target fail the build of the components', async () => {
   const { authoritySource } = await import('../../payloadSchemas/authority.schema.js');
   const original = authoritySource.properties.reference['x-link'].label;

@@ -371,9 +371,8 @@ for more in one call. Three different things go by that name:
   A cheap first step is the `href` alone, which also helps discoverability.
 - Field blocks: open, and a separate axis from includes.
 - Occurrences now exist (`add-occurrence-reads`, 2026-11-25), so a collection's occurrences are
-  readable as `/occurrences?collection=<permid>`. A collection does not yet link to them: the
-  `collection` → occurrences reverse `href` (and a count) is still open, and is the first candidate
-  for the "`href` alone" step above.
+  readable as `/occurrences?collection=<permid>`. A collection links to them and counts them as
+  `occurrences: { count, href }` (update of 2026-12-10 below).
 
 Decided: no general mechanism until there is a second caller. When the first real need arrives,
 add it as `?include=<name>` on that one route, not a per-route boolean such as
@@ -403,7 +402,8 @@ Decided:
   with `|` and `;`). An include that doesn't fit is a 400 in CSV. `classification` is one for now:
   `containingTaxa` is a recursive object, not an array. If it is ever added, the consistent form is
   the chain as an array of root-ward permids; fixed rank columns would depart from the model.
-- **Reverse relations:** still open (above).
+- **Reverse relations:** collection → occurrences is done as `{ count, href }` (below); includes are
+  still open.
 
 *Reasoning:* discussion of 2026-10-06, recorded in `api/docs/response-contracts.md` §4; discussion
 of 2026-12-09.
@@ -426,6 +426,43 @@ references, about 83 ms against 47 ms). Both work in CSV: an included list of li
 list of objects (`additionalReferences.authors.familyName` = `Smith;Jones|Lee`). Still open:
 references on occurrences, nested includes, and reverse relations. The collection → occurrences
 `href` is next.
+
+**Update 2026-12-10: the first reverse relation** (`collection-occurrences-link`). Every collection
+carries `occurrences: { count, href }`:
+- `href` is `…/api/v1/occurrences?collection=<permid>`;
+- `count` is how many occurrences that lists. It is read in one index-only query per page, matching
+  the filter's head-row rule: 2.5 ms for a typical 1,000-collection page, under 30 ms for the
+  worst.
+
+The field is present on all collections, including the 2,893 on localhost with `count: 0`. It is
+published read-only on `Collection` and stored nowhere. The collections CSV gains
+`occurrences.count`, but no column for the `href`.
+
+The first plan was the `href` alone. Seeing it in operation, the count was judged necessary: a link
+that doesn't say whether it leads to 0 or 1,227 items tells a reader too little.
+
+The pattern for later reverse relations:
+- **Always an object, always present, with an `href`.**
+- **A default `count` only when it is cheap:** about one indexed query per page, as here. Otherwise
+  the count comes behind an include, or only on single reads.
+- **An include of the related records fills the same object.** It keeps `count` and `href`, so the
+  default shape stays valid.
+
+Kept as a default after discussion (2026-12-10): it is the reverse-relation counterpart of a
+forward link's always-present stub, it costs a fixed small amount, and it makes the relation
+visible.
+
+Still open:
+- `include=occurrences`: it needs a cap or paging (one collection has 1,227), probably single reads
+  only, and a 400 in CSV.
+- Taxon → occurrences (`withinTaxon=`) is the next candidate. Its count is not cheap: it walks a
+  subtree for every taxon on a page (Mammalia alone is about 94,000 occurrences). It probably gets
+  `{ href }` by default.
+- References → occurrences needs a filter first.
+- A collection filled by a later `include=collection` on occurrences is read from the collections
+  repository, without the route's count wrapper, so it carries no `occurrences`. That is still
+  valid against a link component whose target fields are all optional. Whether filled records carry
+  reverse relations is decided with nested includes.
 
 ## Full URLs in links
 

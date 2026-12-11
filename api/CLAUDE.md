@@ -174,7 +174,16 @@ docs/                   design notes (e.g. response-envelope rationale)
   source's `x-link` properties and array `items`, and `href` is added by
   `hydrateSourceLinks`. Each response validates against the source's `out`
   variant as published (`lib/published-schemas.js`), which
-  `test/source-reads.test.js` checks. Every version-chained
+  `test/source-reads.test.js` checks. The first reverse relation is
+  `occurrences: { count, href }`, last on every collection:
+  - the collections route wraps its repository so each read sets the counts with
+    one query (`countOccurrencesByCollection` in `lib/occurrence-repository.js`,
+    using the `collection` filter's head-row rule);
+  - its own `hydrate` adds `href: …/occurrences?collection=<permid>`;
+  - it is published read-only on `Collection`, where it is not required;
+  - the CSV gets `occurrences.count` from the descriptor's `exportSource`; the
+    payload source is unchanged.
+  Every version-chained
   resource reads this way (`authorities`, `collections`, `references`,
   `schemas`): the generic repository refuses a descriptor with no `source`. A
   schema single read adds its characters tree (`lib/schema-tree.js`), each

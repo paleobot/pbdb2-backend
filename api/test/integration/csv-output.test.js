@@ -5,7 +5,6 @@ import { build } from '../../src/app.js';
 import { MAX_LIMIT } from '../../src/lib/list-filters.js';
 import { csvSerializer } from '../../src/lib/csv.js';
 import { authoritySource } from '../../../payloadSchemas/authority.schema.js';
-import { collectionSource } from '../../../payloadSchemas/collection.schema.js';
 import { referenceSource } from '../../../payloadSchemas/reference.schema.js';
 import { taxonSource } from '../../../payloadSchemas/taxon.schema.js';
 import { setupTestDb, seedPerson, mintPermids } from './helpers.js';
@@ -130,7 +129,7 @@ async function allJsonRecords(path) {
 for (const [resource, source] of [
   ['references', referenceSource],
   ['authorities', authoritySource],
-  ['collections', collectionSource],
+  ['collections', descriptorFor('collections').exportSource],
   ['taxa', taxonSource],
 ]) {
   test(`${resource}: an export with no limit is every JSON page, record for record`, async (t) => {
@@ -225,10 +224,10 @@ test('collections with both reference includes: the reference columns, and the w
   // Unbounded, in batches of MAX_LIMIT: exactly the JSON pages through the same serializer.
   const json = await allJsonRecords(path);
   assert.equal(json.length, N);
-  const { includes } = descriptorFor('collections');
+  const { includes, exportSource } = descriptorFor('collections');
   const serializer = csvSerializer(
-    collectionSource,
-    linkExpansions(collectionSource, includes, ['primaryReference', 'additionalReferences']),
+    exportSource,
+    linkExpansions(exportSource, includes, ['primaryReference', 'additionalReferences']),
   );
   assert.equal(res.body, serializer.header() + json.map(serializer.record).join(''));
   assert.ok(records.every((r) => r['primaryReference.publicationYear'] === '2001'));

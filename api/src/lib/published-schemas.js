@@ -167,6 +167,23 @@ export function publishedComponents() {
   state.properties.states = arrayOf('State', 'Child states, in order');
   state.required = [...(state.required ?? []), 'states'];
 
+  // A collection's reverse relation to its occurrences, added by the collections
+  // route (not stored, so not in the source). Not required: the repository's
+  // records, validated against this same component, lack it.
+  collection.properties.occurrences = {
+    type: 'object',
+    readOnly: true,
+    description:
+      "The collection's occurrences. Always present: a collection no occurrence cites has count 0, " +
+      'and its link lists an empty page',
+    properties: {
+      count: { type: 'integer', minimum: 0, description: 'how many occurrences `href` lists' },
+      href: { type: 'string', description: 'lists the occurrences: `…/api/v1/occurrences?collection={permid}`' },
+    },
+    required: ['count', 'href'],
+    additionalProperties: false,
+  };
+
   // The taxon containing chain (lib/taxa-repository.js): the immediate
   // container first, each nesting the next one root-ward, the root's chain null.
   const chain = {

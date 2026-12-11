@@ -134,6 +134,12 @@ adjectives = [[unescape(a) for a in split_cell(p, ";")] for p in split_cell(row[
 An empty cell is an empty list, so a list holding one empty value cannot be told apart from an
 empty list.
 
+## Collection columns
+
+A collection row ends with `occurrences.count`, the number of occurrences the collection has (`0`
+when it has none). It is the `count` of the JSON record's `occurrences`. The `href` beside it in
+JSON has no column, as no link URL does. See `occurrences.md`.
+
 ## Occurrence columns
 
 An occurrence row carries two references and two taxa, named apart on purpose (see
