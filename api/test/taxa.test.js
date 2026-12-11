@@ -189,7 +189,7 @@ test('the list omits the chain by default and includes it on request', async (t)
   assert.ok(!('containingTaxa' in bare.data[0]), 'omitted by default — ~457 kB per page');
 
   const included = (
-    await app.inject({ method: 'GET', url: '/api/v1/taxa?include=classification' })
+    await app.inject({ method: 'GET', url: '/api/v1/taxa?include=containingTaxa' })
   ).json();
   assertEnvelope('list', 'Taxon', included);
   assert.equal(included.data[0].containingTaxa.name, 'Calymene');
@@ -202,13 +202,13 @@ test('whitespace, empty entries and a repeated name in include are ignored', asy
 
   const res = await app.inject({
     method: 'GET',
-    url: '/api/v1/taxa?include=%20classification%20,,classification',
+    url: '/api/v1/taxa?include=%20containingTaxa%20,,containingTaxa',
   });
   assert.equal(res.statusCode, 200);
   assert.equal(res.json().data[0].containingTaxa.name, 'Calymene');
 });
 
-test('the classification include is accepted alongside ids', async (t) => {
+test('the containingTaxa include is accepted alongside ids', async (t) => {
   const app = build({ pg: fakeTaxaPg() });
   t.after(() => app.close());
 
@@ -216,7 +216,7 @@ test('the classification include is accepted alongside ids', async (t) => {
   // carries list semantics, so it accepts the same includes.
   const res = await app.inject({
     method: 'GET',
-    url: `/api/v1/taxa?ids=${OWN_CONCEPT}&include=classification`,
+    url: `/api/v1/taxa?ids=${OWN_CONCEPT}&include=containingTaxa`,
   });
   assert.equal(res.statusCode, 200);
 
@@ -230,12 +230,27 @@ test('an unknown include name is rejected, naming it and the accepted ones', asy
   const app = build({ pg: fakeTaxaPg() });
   t.after(() => app.close());
 
-  for (const url of ['/api/v1/taxa?include=synonyms', `/api/v1/taxa/${OWN_CONCEPT}?include=classification,synonyms`]) {
+  for (const url of ['/api/v1/taxa?include=synonyms', `/api/v1/taxa/${OWN_CONCEPT}?include=containingTaxa,synonyms`]) {
     const res = await app.inject({ method: 'GET', url });
     assert.equal(res.statusCode, 400, url);
     assert.equal(
       res.json().error.message,
-      '`include` has an unknown name `synonyms`; this route accepts: `classification`',
+      '`include` has an unknown name `synonyms`; this route accepts: `containingTaxa`',
+    );
+  }
+});
+
+test('the former include name classification is rejected like any unknown name', async (t) => {
+  const app = build({ pg: fakeTaxaPg() });
+  t.after(() => app.close());
+
+  // Renamed to the field it adds (rename-classification-include), with no alias.
+  for (const url of ['/api/v1/taxa?include=classification', `/api/v1/taxa/${OWN_CONCEPT}?include=classification`]) {
+    const res = await app.inject({ method: 'GET', url });
+    assert.equal(res.statusCode, 400, url);
+    assert.equal(
+      res.json().error.message,
+      '`include` has an unknown name `classification`; this route accepts: `containingTaxa`',
     );
   }
 });
@@ -252,7 +267,7 @@ test('an include with no name, or sent twice, is rejected', async (t) => {
 
   const repeated = await app.inject({
     method: 'GET',
-    url: '/api/v1/taxa?include=classification&include=classification',
+    url: '/api/v1/taxa?include=containingTaxa&include=containingTaxa',
   });
   assert.equal(repeated.statusCode, 400);
   assert.equal(repeated.json().error.message, '`include` must be sent once, with a single value');
@@ -270,25 +285,25 @@ test('the retired includeContainingTaxa is an unrecognized parameter that points
   );
 });
 
-test('the single read carries the chain by default, and include=classification changes nothing', async (t) => {
+test('the single read carries the chain by default, and include=containingTaxa changes nothing', async (t) => {
   const app = build({ pg: fakeTaxaPg() });
   t.after(() => app.close());
 
   const plain = await app.inject({ method: 'GET', url: `/api/v1/taxa/${OWN_CONCEPT}` });
-  const asked = await app.inject({ method: 'GET', url: `/api/v1/taxa/${OWN_CONCEPT}?include=classification` });
+  const asked = await app.inject({ method: 'GET', url: `/api/v1/taxa/${OWN_CONCEPT}?include=containingTaxa` });
   assert.equal(asked.statusCode, 200);
   assert.equal(plain.json().data.containingTaxa.name, 'Calymene');
   // `links.self` echoes the request, so only the record is compared.
   assert.deepEqual(asked.json().data, plain.json().data);
 });
 
-test('a single read and an ids read with include=classification return the same record', async (t) => {
+test('a single read and an ids read with include=containingTaxa return the same record', async (t) => {
   const app = build({ pg: fakeTaxaPg() });
   t.after(() => app.close());
 
   const single = (await app.inject({ method: 'GET', url: `/api/v1/taxa/${OWN_CONCEPT}` })).json();
   const list = (
-    await app.inject({ method: 'GET', url: `/api/v1/taxa?ids=${OWN_CONCEPT}&include=classification` })
+    await app.inject({ method: 'GET', url: `/api/v1/taxa?ids=${OWN_CONCEPT}&include=containingTaxa` })
   ).json();
   assert.equal(list.data.length, 1);
   assert.deepEqual(list.data[0], single.data);

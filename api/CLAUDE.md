@@ -225,7 +225,8 @@ docs/                   design notes (e.g. response-envelope rationale)
   `normalizeQuery` splits it; the schema enumerates the names (an unknown, empty or repeated
   `include` is a 400), and `collectIncludes` hands the repository a `Set`. Each read has a default
   include set: a list's is empty; a single read's is its `singleDefault` names. Asking for a
-  default name changes nothing. Two kinds:
+  default name changes nothing. An include's name is the name of the field it adds or fills
+  (`reference` fills `reference`, `containingTaxa` adds `containingTaxa`). Two kinds:
   - a **link include** (`link: '<x-link property>'`, one link or an array whose `items` are links)
     is filled by `withLinkIncludes` (`lib/link-includes.js`), which wraps the route's repository:
     for each target, the distinct permids of every requested include into it are read in ONE
@@ -235,8 +236,8 @@ docs/                   design notes (e.g. response-envelope rationale)
     The wrapper applies `singleDefault` on `readHead`. With no database the stub stays unfilled.
     `reference` on authorities, and `primaryReference` and `additionalReferences` on collections
     and schemas (`REFERENCE_INCLUDES`; only `primaryReference` is a single read default);
-  - an include its repository builds itself (`classification` on taxa, the `containingTaxa`
-    chain), where `singleDefault` only documents what `readHead` always attaches.
+  - an include its repository builds itself (`containingTaxa` on taxa, the chain), where
+    `singleDefault` only documents what `readHead` always attaches.
   An include flagged `csv` is served in CSV; any other include in CSV/RIS is a 400
   (`lib/export.js`). A CSV link include expands the link into its target's `out` columns under the
   link's path (`csvColumns(source, { expand })`), an array of links as an array of objects (`|`

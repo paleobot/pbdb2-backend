@@ -89,7 +89,7 @@ test('no repository, or no link include declared, returns the repository unchang
   assert.equal(withLinkIncludes(undefined, { source: authoritySource, includes: INCLUDES, targets: {} }), undefined);
   const base = { readHead: async () => null, readHeads: async () => ({ records: [], hasMore: false }) };
   assert.equal(withLinkIncludes(base, { source: authoritySource, includes: {}, targets: {} }), base);
-  // classification is built by the taxa repository, not filled from a link.
+  // containingTaxa is built by the taxa repository, not filled from a link.
   assert.equal(withLinkIncludes(base, { includes: descriptorFor('taxa').includes, targets: {} }), base);
 });
 

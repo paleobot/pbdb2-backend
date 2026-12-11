@@ -193,8 +193,8 @@ export function publishedComponents() {
   taxon.properties.containingTaxa = {
     ...chain,
     description:
-      `${chain.description}. Present when the read's include set has \`classification\`: ` +
-      'by default on a single read, with `include=classification` on a list',
+      `${chain.description}. Present when the read's include set has \`containingTaxa\`: ` +
+      'by default on a single read, with `include=containingTaxa` on a list',
   };
   const { permid, name, rank } = taxon.properties;
   const containingTaxon = {

@@ -162,9 +162,9 @@ test('errors stay JSON, an include is refused, and HEAD reads one batch', async 
   assert.match(bad.headers['content-type'], /^application\/json/);
 
   // No database for taxa: the include is refused before any read.
-  const include = await get(build(), '/api/v1/taxa?include=classification');
+  const include = await get(build(), '/api/v1/taxa?include=containingTaxa');
   assert.equal(include.statusCode, 400);
-  assert.equal(include.json().error.message, '`include=classification` is not available as text/csv');
+  assert.equal(include.json().error.message, '`include=containingTaxa` is not available as text/csv');
 
   const before = pg.calls.length;
   const head = await app.inject({ method: 'HEAD', url: '/api/v1/references', headers: CSV });

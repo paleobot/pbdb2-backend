@@ -62,7 +62,7 @@
  *   `x-link` property) or a list of links (an array whose `items` carry `x-link`); the annotation
  *   names the target. The link-include wrapper (link-includes.js) replaces each stub with the
  *   target's record. Absent for an include the resource's repository builds itself
- *   (`classification`).
+ *   (`containingTaxa`).
  * @property {boolean} [csv]  the include fits the CSV column model (csv-output); a CSV request
  *   with an include lacking it is a 400
  * @property {boolean} [singleDefault]  the single read carries it without being asked (its default
@@ -260,8 +260,8 @@ export const RESOURCE_DESCRIPTORS = {
     // The chain is costly on a list (~457 kB of mostly-duplicate text per page of
     // 100) and cheap on a single read, so only the single read carries it by default.
     includes: {
-      classification: {
-        description: 'the containing taxa, as `containingTaxa`, immediate container first',
+      containingTaxa: {
+        description: "the taxon's classification: the taxa containing it, immediate container first",
         singleDefault: true,
       },
     },

@@ -46,7 +46,7 @@ export async function sendExport(
   const format = FORMATS[mediaType];
 
   // An include is served only in CSV, and only when it fits the column model
-  // (`reference` on authorities); `classification` is a recursive object, not
+  // (`reference` on authorities); `containingTaxa` is a recursive object, not
   // columns. Anything else is refused before anything is read.
   const unfit = [...(filters.includes ?? [])].find((name) => !(mediaType === 'text/csv' && includeDefs[name]?.csv));
   if (unfit) {

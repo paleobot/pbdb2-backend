@@ -140,7 +140,7 @@ test('an unknown include name is a 400 on the list and the single read', async (
   const app = build({ pg: fakePg() });
   t.after(() => app.close());
 
-  for (const url of ['/api/v1/authorities?include=classification', '/api/v1/authorities/AUT-1-00?include=reference,taxa']) {
+  for (const url of ['/api/v1/authorities?include=containingTaxa', '/api/v1/authorities/AUT-1-00?include=reference,taxa']) {
     const res = await get(app, url);
     assert.equal(res.statusCode, 400, url);
     assert.match(res.json().error.message, /^`include` has an unknown name `\w+`; this route accepts: `reference`$/);
@@ -197,7 +197,7 @@ test('an include that does not flatten is still refused in CSV', async (t) => {
   const app = build();
   t.after(() => app.close());
 
-  const res = await get(app, '/api/v1/taxa?include=classification', CSV);
+  const res = await get(app, '/api/v1/taxa?include=containingTaxa', CSV);
   assert.equal(res.statusCode, 400);
-  assert.equal(res.json().error.message, '`include=classification` is not available as text/csv');
+  assert.equal(res.json().error.message, '`include=containingTaxa` is not available as text/csv');
 });

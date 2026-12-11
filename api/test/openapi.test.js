@@ -84,11 +84,13 @@ test('an include is documented as a comma-separated array of its names, on the l
     assert.equal(include.style, 'form');
     assert.equal(include.explode, false);
     assert.equal(include.schema.type, 'array');
-    assert.deepEqual(include.schema.items.enum, ['classification']);
+    assert.deepEqual(include.schema.items.enum, ['containingTaxa']);
     assert.equal(params.some((p) => p.name === 'includeContainingTaxa'), false);
   }
   const description = (params) => params.find((p) => p.name === 'include').description;
-  assert.match(description(single), /always includes `classification`/);
+  assert.match(description(single), /always includes `containingTaxa`/);
+  // The include is named after its field, but stays findable by the word "classification".
+  for (const params of [list, single]) assert.match(description(params), /classification/);
   assert.doesNotMatch(description(list), /always includes/);
 
   // A resource that declares no includes documents no `include`.

@@ -47,7 +47,7 @@ header and save the result.
   errors.
 - **`include` works where it has a column form.** `include=reference` on authorities, and
   `include=primaryReference` and `include=additionalReferences` on collections, add the references'
-  columns (below). `classification` on taxa adds a nested chain of containing taxa, which has none,
+  columns (below). `containingTaxa` on taxa adds a nested chain of containing taxa, which has none,
   so it is a 400 in CSV.
 
 The file is UTF-8 with no byte order mark, has one header line, and follows RFC 4180: CRLF line

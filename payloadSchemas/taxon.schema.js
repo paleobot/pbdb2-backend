@@ -11,7 +11,7 @@
  * Taxa reads do not go through merge(): api/src/lib/taxa-repository.js reads
  * these columns directly, tuned for classification paths. The x-storage here is
  * descriptive, and the API's taxa conformance tests keep it true. The
- * containingTaxa chain is an include the API composes (`include=classification`),
+ * containingTaxa chain is an include the API composes (`include=containingTaxa`),
  * not part of the source.
  */
 import { link } from "./lib/links.js";

@@ -380,27 +380,29 @@ add it as `?include=<name>` on that one route, not a per-route boolean such as
 over the name instead of keeping a compatibility alias. Per-route booleans don't combine, are hard
 to retire, and each gives the response schema a shape that exists only when it is set.
 
-Also decided: an include's names are domain nouns (`classification`, `reference`, `occurrences`),
-not cost tiers such as `short`/`long` or `full`. Each resource's default representation is chosen
-for what most callers need, joins or not; cost decides only whether something becomes an include.
+Also decided: an include's names are domain nouns, not cost tiers such as `short`/`long` or `full`.
+Each resource's default representation is chosen for what most callers need, joins or not; cost
+decides only whether something becomes an include. (Tightened on 2026-12-11: an include's name is
+the name of the field it adds or fills. See the update of that date below.)
 
 **Update 2026-12-09: named includes adopted.** The general mechanism is `?include=<name>[,<name>…]`,
 and its first change is `taxa-include-classification`, which replaces the taxa list's
-`includeContainingTaxa=true` with `include=classification` (no alias, per the rule above).
+`includeContainingTaxa=true` with `include=classification` (no alias, per the rule above). That
+include is now `containingTaxa` (update of 2026-12-11 below), and the bullets use the current name.
 Decided:
 
 - **Syntax:** one comma-separated `include` parameter. A repeated `include` is a 400, as is an
   unknown name.
 - **Default include sets:** each read has a default include set, and `include` adds to it. Lists
-  default to none; a single read's default may name some (`/taxa/{permid}` has `classification`,
+  default to none; a single read's default may name some (`/taxa/{permid}` has `containingTaxa`,
   `/schemas/{permid}` has `characters`). Asking for an include already in the default is satisfied,
   not ignored, so a response's shape depends only on the resource and its final include set:
-  `/taxa?ids=X&include=classification` and `/taxa/X` return the same shape.
+  `/taxa?ids=X&include=containingTaxa` and `/taxa/X` return the same shape.
 - **No preset for everything** (`include=all`) for now.
 - **No removing fields** for now; includes only add.
 - **CSV wherever it fits the existing column model** (paths through the `out` schema, arrays joined
-  with `|` and `;`). An include that doesn't fit is a 400 in CSV. `classification` is one for now:
-  `containingTaxa` is a recursive object, not an array. If it is ever added, the consistent form is
+  with `|` and `;`). An include that doesn't fit is a 400 in CSV. `containingTaxa` is one for now:
+  the chain is a recursive object, not an array. If it is ever added, the consistent form is
   the chain as an array of root-ward permids; fixed rank columns would depart from the model.
 - **Reverse relations:** collection → occurrences is done as `{ count, href }` (below); includes are
   still open.
@@ -463,6 +465,23 @@ Still open:
   repository, without the route's count wrapper, so it carries no `occurrences`. That is still
   valid against a link component whose target fields are all optional. Whether filled records carry
   reverse relations is decided with nested includes.
+
+**Update 2026-12-11: an include is named after its field** (`rename-classification-include`). An
+include's name is the name of the field it adds or fills: `reference`, `primaryReference`,
+`additionalReferences`, `characters`, and the reverse relation `occurrences`. The one exception,
+taxa's `classification` (which added `containingTaxa`), was renamed `containingTaxa`. There is no
+alias: `include=classification` is an unknown name. The include's description still calls the chain
+the taxon's classification, so the word stays searchable. The field was not renamed instead,
+because the chain is recursive and would read `classification.classification…`.
+
+The rule lets a dotted include name be a path of fields, which the occurrences includes will use:
+- `identification.reference` walks the embedded `identification` and fills its `reference`;
+- a step through a stub link fills that link, so a later `collection.primaryReference` would imply
+  `collection`;
+- a taxon's chain from an occurrence would be `acceptedTaxon.containingTaxa`.
+
+*Reasoning:* discussion of 2026-12-11;
+`openspec/changes/rename-classification-include/design.md`.
 
 ## Full URLs in links
 
