@@ -105,7 +105,13 @@
 - [ ] 8.4 `docs/api-design-backlog.md`, "Including related resources": an update of 2026-12-11 for
   occurrence includes (path rule, filled record = target's list record with reverse relations,
   replacing the "carries no `occurrences`" note), and the note that chain includes on occurrences
-  may get a CSV form later (a permid-chain column or rank columns).
+  may get a CSV form later (a permid-chain column or rank columns). Also a note (discussed
+  2026-12-11): a derived include vocabulary, every `x-link` path up to a depth limit, is feasible
+  because the grammar is already recursive (`collection.primaryReference` would be one declaration
+  today), and the vocabulary stays small (about 13 occurrence paths at depth 2); kept declared for now
+  because derivation would bring back paths left out on purpose (`acceptedTaxon` alone,
+  `identification.taxon.containingTaxa`), compound fan-out per level, and make CSV fit structural
+  rather than decided; revisit when declared paths pile up. Moving to it later is additive.
 - [ ] 8.5 `api/CLAUDE.md`: Named includes (dotted paths, target includes, shared target reads),
   and the occurrences description.
 - [ ] 8.6 `openspec validate occurrence-includes --strict`; unit and integration suites green.
