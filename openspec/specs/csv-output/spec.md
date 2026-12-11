@@ -300,12 +300,12 @@ A `HEAD` request selecting CSV SHALL respond with the same status and headers as
 
 ### Requirement: Only includes that flatten are available in CSV
 
-Each include SHALL state whether its content fits the column model. A CSV list request whose include set holds an include that does not SHALL be rejected with HTTP 400 in the standard error shape, naming `include` and that name, before any record is read. An include that does fit SHALL be applied, and its columns SHALL follow "Complex fields are flattened by rule". `reference` on authorities, and `primaryReference` and `additionalReferences` on collections, fit. `classification` on taxa does not, because `containingTaxa` is a recursive object, not an array.
+Each include SHALL state whether its content fits the column model. A CSV list request whose include set holds an include that does not SHALL be rejected with HTTP 400 in the standard error shape, naming `include` and that name, before any record is read. An include that does fit SHALL be applied, and its columns SHALL follow "Complex fields are flattened by rule". `reference` on authorities, and `primaryReference` and `additionalReferences` on collections, fit. `containingTaxa` on taxa does not, because the chain is a recursive object, not an array.
 
-#### Scenario: Classification
+#### Scenario: Containing taxa
 
-- **WHEN** a client sends `GET /api/v1/taxa?include=classification` with `Accept: text/csv`
-- **THEN** the system responds with HTTP 400 naming `include=classification`
+- **WHEN** a client sends `GET /api/v1/taxa?include=containingTaxa` with `Accept: text/csv`
+- **THEN** the system responds with HTTP 400 naming `include=containingTaxa`
 
 #### Scenario: Reference
 

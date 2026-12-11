@@ -806,9 +806,10 @@ with HTTP 400. `occurrences` declares `collection`, `taxon` and `withinTaxon`
 
 ### Requirement: Named includes
 
-A read route that declares include names SHALL accept them through one `include` parameter. Include
-names are domain nouns, each naming content that the read can add to its records; a route need not
-declare any. A route that declares any SHALL accept an `include` query parameter whose value is a
+A read route that declares include names SHALL accept them through one `include` parameter. Each
+include name SHALL be the name of the field it adds to its records or fills in: a link include is
+named after its link's field, and an include that adds a field is named after that field. A route
+need not declare any. A route that declares any SHALL accept an `include` query parameter whose value is a
 comma-separated list of those names. Surrounding whitespace on each name SHALL be ignored, and so
 SHALL empty entries and repeated names. `include` SHALL be accepted on the list and the multi-entity
 `ids` read alike, and on the single read when the route declares names for it.
@@ -832,20 +833,27 @@ default set.
 
 #### Scenario: A declared include is applied to a list
 
-- **WHEN** a client sends `GET /api/v1/taxa?include=classification`
+- **WHEN** a client sends `GET /api/v1/taxa?include=containingTaxa`
 - **THEN** the system responds with HTTP 200
-- **AND** every list item carries the content `classification` names
+- **AND** every list item carries the content `containingTaxa` names
+
+#### Scenario: An include is named after its field
+
+- **WHEN** a client sends `GET /api/v1/taxa?include=containingTaxa`
+- **THEN** every list item carries a field named `containingTaxa`
+- **AND** for each include any route declares, the records it fills or extends carry a field of
+  the include's name
 
 #### Scenario: Whitespace, empty entries and repeats are ignored
 
-- **WHEN** a client sends `GET /api/v1/taxa?include=%20classification%20,,classification`
-- **THEN** the system responds as for `include=classification`
+- **WHEN** a client sends `GET /api/v1/taxa?include=%20containingTaxa%20,,containingTaxa`
+- **THEN** the system responds as for `include=containingTaxa`
 
 #### Scenario: An unknown name is rejected
 
 - **WHEN** a client sends `GET /api/v1/taxa?include=synonyms`
 - **THEN** the system responds with HTTP 400 in the standard error shape
-- **AND** the error names `synonyms` and lists `classification`
+- **AND** the error names `synonyms` and lists `containingTaxa`
 
 #### Scenario: An include with no name is rejected
 
@@ -854,18 +862,18 @@ default set.
 
 #### Scenario: A repeated include is rejected
 
-- **WHEN** a client sends `GET /api/v1/taxa?include=classification&include=classification`
+- **WHEN** a client sends `GET /api/v1/taxa?include=containingTaxa&include=containingTaxa`
 - **THEN** the system responds with HTTP 400 in the standard error shape
 
 #### Scenario: A name in the single read's default set changes nothing
 
-- **WHEN** a client reads a single taxon with and without `include=classification`
+- **WHEN** a client reads a single taxon with and without `include=containingTaxa`
 - **THEN** both responses are HTTP 200 with the same `data`
 
 #### Scenario: Single and list reads agree on a record's shape
 
 - **WHEN** a client reads a taxon with `GET /api/v1/taxa/{permid}` and with
-  `GET /api/v1/taxa?ids={permid}&include=classification`
+  `GET /api/v1/taxa?ids={permid}&include=containingTaxa`
 - **THEN** the single read's `data` equals the list's one item
 
 #### Scenario: A route with no includes rejects the parameter
