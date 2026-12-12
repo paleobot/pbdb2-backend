@@ -20,26 +20,20 @@
  */
 
 import { registerCrudRoutes } from '../../../../lib/crud-routes.js';
-import { taxaRepository } from '../../../../lib/taxa-repository.js';
 import { descriptorFor } from '../../../../lib/resource-tables.js';
-import { hydrateLinkHrefs, hydrateChainHrefs } from '../../../../lib/link-hydration.js';
+import { targetRead } from '../../../../lib/target-reads.js';
 import { taxonSource } from '../../../../../../payloadSchemas/taxon.schema.js';
 
 const TYPE = 'taxon';
 
 export default async function taxa(fastify) {
   const descriptor = descriptorFor('taxa');
-  const repository = taxaRepository(fastify);
-
-  // Links and the containing chain are hydrated at this boundary; the
+  // The shared target read (lib/target-reads.js), so a taxon an occurrence's
+  // `include=acceptedTaxon.containingTaxa` fills is exactly what this route
+  // serves. Its links and containing chain are hydrated at this boundary; the
   // persistence layer emits pure `{ label, permid }` objects with no HTTP
   // knowledge. The chain points back into this same group.
-  const hydrate = (record) =>
-    hydrateChainHrefs(
-      hydrateLinkHrefs(record, descriptor.links, fastify.prefix, fastify.publicBaseUrl),
-      fastify.prefix,
-      fastify.publicBaseUrl,
-    );
+  const { repository, hydrate } = targetRead(fastify, 'taxa');
 
   // Throws synchronously, so the shared handlers' `stub()` call surfaces as a
   // 503 through the normal error path rather than resolving to a stub record.

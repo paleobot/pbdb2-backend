@@ -19,13 +19,25 @@
  *
  * There is NO STUB: a stub of two million fossils would be a fiction, so with no
  * database every read answers 503.
+ *
+ * The list and the single read accept four includes, none by default
+ * (occurrence-reads, "Occurrence includes"; openspec/changes/occurrence-includes/design.md):
+ * `collection`, `reference`, `identification.reference` and
+ * `acceptedTaxon.containingTaxa`. The first three fill their link with the
+ * target's record as the target's own list serves it; the last keeps the
+ * `acceptedTaxon` stub and adds the taxon's `containingTaxa` to it. The
+ * repository is wrapped by
+ * `withLinkIncludes`, whose targets are the collections, references and taxa
+ * routes' own reads (lib/target-reads.js). `hydrate` below then adds each filled
+ * link's own `href`, as for a stub.
  */
 
 import { registerCrudRoutes, listReadHandler, listRouteSchema, singleRouteSchema } from '../../../../lib/crud-routes.js';
 import { occurrenceRepository } from '../../../../lib/occurrence-repository.js';
 import { descriptorFor } from '../../../../lib/resource-tables.js';
 import { addHref, groupBase, hydrateLinkHrefs, hydrateSourceLinks } from '../../../../lib/link-hydration.js';
-import { occurrenceSource } from '../../../../../../payloadSchemas/occurrence.schema.js';
+import { withLinkIncludes } from '../../../../lib/link-includes.js';
+import { targetReads } from '../../../../lib/target-reads.js';
 import { identificationSource } from '../../../../../../payloadSchemas/identification.schema.js';
 
 const TYPE = 'occurrence';
@@ -50,7 +62,12 @@ const NESTED_SINGLE_PARAMS = {
 
 export default async function occurrences(fastify) {
   const descriptor = descriptorFor('occurrences');
-  const repository = occurrenceRepository(fastify);
+  const occurrences = occurrenceRepository(fastify);
+  const repository = withLinkIncludes(occurrences, {
+    source: descriptor.source,
+    includes: descriptor.includes,
+    targets: targetReads(fastify, ['collections', 'references', 'taxa']),
+  });
   const { prefix, publicBaseUrl: base } = fastify;
 
   /** The URL of an identification's full record under its occurrence. */
@@ -59,8 +76,11 @@ export default async function occurrences(fastify) {
 
   // Links are hydrated at this boundary. The descriptor's links (collection,
   // reference, identification.reference, acceptedTaxon) go through
-  // hydrateLinkHrefs; the identified taxon is not a descriptor link (D4), and the
-  // embedded identification's own href points into this group's nested route.
+  // hydrateLinkHrefs, which only adds each link's own `href`, so a filled link,
+  // or one given an added field, keeps what its target's read put on it; the identified taxon is not a
+  // descriptor link (D4), and the embedded identification's own href points into
+  // this group's nested route. Rebuilding `identification` keeps its fields, a
+  // filled `reference` included.
   const hydrate = (record) => {
     hydrateLinkHrefs(record, descriptor.links, prefix, base);
     const { permid, ...rest } = record.identification;
@@ -84,12 +104,14 @@ export default async function occurrences(fastify) {
     readOnly: true,
     repository,
     filters: descriptor.filters,
+    includes: descriptor.includes,
     component: 'Occurrence',
     hydrate,
     // CSV columns come from the read-only occurrence source, which describes this
-    // read (occurrence reads do not go through merge(), so it is passed only here).
+    // read (occurrence reads do not go through merge(), so it is passed only as the
+    // export source; `hydrate` above replaces the source-driven default).
     formats: ['text/csv'],
-    exportSource: occurrenceSource,
+    exportSource: descriptor.source,
     stub: noDatabase,
   });
 
@@ -102,9 +124,9 @@ export default async function occurrences(fastify) {
     { schema: { params: NESTED_LIST_PARAMS, ...listRouteSchema({ component: 'Identification' }) } },
     async (request, reply) => {
       const { permid } = request.params;
-      const nested = repository && {
+      const nested = occurrences && {
         async readHeads(criteria) {
-          const page = await repository.readIdentifications(permid, criteria);
+          const page = await occurrences.readIdentifications(permid, criteria);
           if (!page) throw unknownOccurrence(permid);
           return page;
         },
@@ -121,8 +143,8 @@ export default async function occurrences(fastify) {
     { schema: { ...singleRouteSchema({ component: 'Identification' }), params: NESTED_SINGLE_PARAMS } },
     async (request, reply) => {
       const { permid, identificationPermid } = request.params;
-      if (!repository) noDatabase();
-      const record = await repository.readIdentification(permid, identificationPermid);
+      if (!occurrences) noDatabase();
+      const record = await occurrences.readIdentification(permid, identificationPermid);
       if (!record) {
         throw fastify.httpErrors.notFound(
           `No ${IDENTIFICATION_TYPE} with permid '${identificationPermid}' of ${TYPE} '${permid}'`,

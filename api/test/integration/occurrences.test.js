@@ -291,3 +291,83 @@ test('CSV: a filtered export has one record per occurrence; a whole export strea
   assert.equal(whole.statusCode, 200);
   assert.deepEqual(readCsv(whole.body).records.map((r) => r.permid), [f.a, f.b, f.d]);
 });
+
+// ---------- includes (occurrence-includes) ----------
+
+const INCLUDES = ['collection', 'reference', 'identification.reference', 'acceptedTaxon.containingTaxa'];
+const withoutHref = ({ href: _href, ...rest }) => rest;
+const firstItem = async (url) => {
+  const res = await get(url);
+  assert.equal(res.statusCode, 200, url);
+  return res.json().data[0];
+};
+
+test('each include fills its link with the target\'s ids item, or adds the chain, on a page and a single read', async (t) => {
+  if (!db.available) return t.skip(db.reason);
+  const page = await get(`/api/v1/occurrences?include=${INCLUDES.join(',')}`);
+  assert.equal(page.statusCode, 200);
+  assertEnvelope('list', 'Occurrence', page.json());
+  const a = page.json().data.find((o) => o.permid === f.a);
+
+  assert.deepEqual(withoutHref(a.collection), await firstItem(`/api/v1/collections?ids=${f.c1}`));
+  assert.deepEqual(a.collection.occurrences, { count: 2, href: `${BASE}/api/v1/occurrences?collection=${f.c1}` });
+  assert.deepEqual(Object.keys(a.collection.primaryReference), ['permid', 'title', 'href'], 'one level deep');
+  assert.deepEqual(withoutHref(a.reference), await firstItem(`/api/v1/references?ids=${f.r1}`));
+  assert.deepEqual(withoutHref(a.identification.reference), await firstItem(`/api/v1/references?ids=${f.r2}`));
+  assert.deepEqual(Object.keys(a.acceptedTaxon), ['permid', 'name', 'containingTaxa', 'href'], 'the stub plus the chain');
+  assert.deepEqual(
+    a.acceptedTaxon.containingTaxa,
+    (await firstItem(`/api/v1/taxa?ids=${f.species}&include=containingTaxa`)).containingTaxa,
+  );
+  assert.equal(a.acceptedTaxon.containingTaxa.permid, f.genus);
+  assert.equal(a.acceptedTaxon.containingTaxa.href, `${BASE}/api/v1/taxa/${f.genus}`);
+
+  for (const name of INCLUDES) {
+    const single = await get(`/api/v1/occurrences/${f.a}?include=${name}`);
+    assert.equal(single.statusCode, 200, name);
+    assertEnvelope('single', 'Occurrence', single.json());
+    assert.deepEqual(single.json().data, await firstItem(`/api/v1/occurrences?ids=${f.a}&include=${name}`), name);
+  }
+
+  // The unresolved name and the orphan keep a null accepted taxon.
+  const unresolved = page.json().data.filter((o) => [f.c, f.e].includes(o.permid));
+  assert.deepEqual(unresolved.map((o) => o.acceptedTaxon), [null, null]);
+  // No include: stubs.
+  const plain = (await get(`/api/v1/occurrences/${f.a}`)).json().data;
+  assert.deepEqual(Object.keys(plain.collection), ['permid', 'name', 'href']);
+  assert.deepEqual(Object.keys(plain.acceptedTaxon), ['permid', 'name', 'href']);
+});
+
+test('CSV with the collection and both references expanded; the chain include is a 400', async (t) => {
+  if (!db.available) return t.skip(db.reason);
+  const res = await get(`/api/v1/occurrences?ids=${f.a}&include=collection,reference,identification.reference`, {
+    accept: 'text/csv',
+  });
+  assert.equal(res.statusCode, 200);
+  const { header, records: [row] } = readCsv(res.body);
+  for (const column of [
+    'collection.name', 'collection.primaryReference.permid', 'collection.occurrences.count',
+    'reference.title', 'reference.publicationYear', 'identification.reference.title',
+    'identification.reference.publicationYear',
+  ]) assert.ok(header.includes(column), column);
+  assert.equal(header.some((n) => n.endsWith('href')), false);
+  assert.equal(row['collection.name'], 'Quarry one');
+  assert.equal(row['collection.occurrences.count'], '2');
+  assert.equal(row['reference.publicationYear'], '2000');
+  assert.equal(row['identification.reference.publicationYear'], '2010');
+
+  const chain = await get('/api/v1/occurrences?include=acceptedTaxon.containingTaxa&limit=5', { accept: 'text/csv' });
+  assert.equal(chain.statusCode, 400);
+  assert.match(chain.json().error.message, /`include=acceptedTaxon\.containingTaxa`/);
+});
+
+test('an occurrence identified under a junior synonym: identified and accepted chains are the same', async (t) => {
+  if (!db.available) return t.skip(db.reason);
+  const b = (await get(`/api/v1/occurrences/${f.b}?include=acceptedTaxon.containingTaxa`)).json().data;
+  assert.equal(b.identification.taxon.permid, f.synonym);
+  assert.equal(b.acceptedTaxon.permid, f.species);
+  const identified = (await get(`/api/v1/taxa/${f.synonym}`)).json().data;
+  const accepted = (await get(`/api/v1/taxa/${f.species}`)).json().data;
+  assert.deepEqual(identified.containingTaxa, accepted.containingTaxa);
+  assert.deepEqual(b.acceptedTaxon.containingTaxa, accepted.containingTaxa);
+});

@@ -10,12 +10,12 @@ accept four include names ("Named includes", `resource-routes`):
   record;
 - `identification.reference`: the `reference` inside the embedded `identification`, the winning
   identification's reference, is filled with the reference's record;
-- `acceptedTaxon.containingTaxa`: `acceptedTaxon` is filled with the taxon's record carrying its
-  `containingTaxa` chain.
+- `acceptedTaxon.containingTaxa`: the accepted taxon's `containingTaxa` chain is added to the
+  `acceptedTaxon` stub, which is otherwise unchanged.
 
-Each filled link SHALL be the target's record as described in "A filled link is its target's list
-record" (`reference-enrichment`). A link that is `null` SHALL stay `null`. An `acceptedTaxon` whose
-permid has no taxa row is not filled.
+Each filled link, and the added chain, SHALL be as described in "A filled link is its target's
+list record, and a target include adds one field" (`reference-enrichment`). A link that is `null`
+SHALL stay `null`. An `acceptedTaxon` whose permid has no taxa row gets no chain.
 
 The default include set of the list and of the single read SHALL be empty: with no `include`, an
 occurrence read is unchanged by this requirement.
@@ -50,9 +50,11 @@ When both are requested, the references they cite SHALL be read together in one 
 
 - **WHEN** an occurrence whose name resolved to a taxon is read with
   `include=acceptedTaxon.containingTaxa`
-- **THEN** `acceptedTaxon` equals the item of
+- **THEN** `acceptedTaxon` is its stub, `{ permid, name, href }`, with `containingTaxa` added
+- **AND** that `containingTaxa` equals the one of the item of
   `GET /api/v1/taxa?ids={permid}&include=containingTaxa` for its permid
 - **AND** every entry of its `containingTaxa` chain has an `href`
+- **AND** `acceptedTaxon` carries no `rank`, `nomenclaturalStatus`, `authority` or `accepted`
 
 #### Scenario: The identified taxon's chain is the accepted taxon's
 

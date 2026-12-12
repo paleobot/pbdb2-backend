@@ -2,16 +2,17 @@ import { registerCrudRoutes } from '../../../../lib/crud-routes.js';
 import { repositoryForResource } from '../../../../lib/repository.js';
 import { descriptorFor } from '../../../../lib/resource-tables.js';
 import { withLinkIncludes } from '../../../../lib/link-includes.js';
+import { targetReads } from '../../../../lib/target-reads.js';
 
 export default async function authorities(fastify) {
   const descriptor = descriptorFor('authorities');
   // `include=reference` (the single read's default) fills the reference stub from
-  // the references route's own repository. With no database both are undefined,
-  // and the stub's link stays unfilled.
+  // the references route's own read. With no database both repositories are
+  // undefined, and the stub's link stays unfilled.
   const repository = withLinkIncludes(repositoryForResource(fastify, 'authorities'), {
     source: descriptor.source,
     includes: descriptor.includes,
-    targets: { references: repositoryForResource(fastify, 'references') },
+    targets: targetReads(fastify, ['references']),
   });
 
   registerCrudRoutes(fastify, {

@@ -45,10 +45,12 @@ header and save the result.
 - **A dropped connection means an incomplete file.** If the server fails partway through, the
   connection is aborted rather than the file ending early. Check that your client reports transfer
   errors.
-- **`include` works where it has a column form.** `include=reference` on authorities, and
-  `include=primaryReference` and `include=additionalReferences` on collections, add the references'
-  columns (below). `containingTaxa` on taxa adds a nested chain of containing taxa, which has none,
-  so it is a 400 in CSV.
+- **`include` works where it has a column form.** `include=reference` on authorities,
+  `include=primaryReference` and `include=additionalReferences` on collections, and
+  `include=collection`, `include=reference` and `include=identification.reference` on occurrences
+  add the linked records' columns (below). `containingTaxa` on taxa and
+  `acceptedTaxon.containingTaxa` on occurrences add a nested chain of containing taxa, which has no
+  column form, so they are a 400 in CSV.
 
 The file is UTF-8 with no byte order mark, has one header line, and follows RFC 4180: CRLF line
 ends, and fields quoted when they contain a comma, quote or line break. Line breaks inside comments
@@ -70,7 +72,7 @@ even when there are no records. A field with no value is an empty cell.
 | list of objects | one column per field, joined with `\|` in the same order | `authors.familyName`, `authors.givenName` |
 | list inside a list of objects | joined with `;` inside each `\|` part | `lithofacies.adjectives` |
 | list of links | permids only | `additionalReferences.permid` |
-| included link | every column of the linked record, under the link's name | `reference.publicationYear`, `reference.authors.familyName` |
+| included link | every column of the linked resource's own CSV, under the link's name | `reference.publicationYear`, `collection.occurrences.count` |
 | included list of links | every column of the linked records, as a list of objects | `additionalReferences.title`, `additionalReferences.authors.familyName` |
 
 No column is an `href`, including an occurrence's `identification.href`: every URL can be built from
@@ -84,6 +86,14 @@ the permids.
 (`reference.authors.familyName` is joined with `|`). This adds about 25 columns, so ask for it only
 when you need them. `include=primaryReference` on collections works the same way, under
 `primaryReference.`.
+
+The columns are the linked resource's own CSV columns. On occurrences, `include=collection` replaces
+`collection.permid` and `collection.name` with every column of the collections CSV under
+`collection.`, from `collection.permid` to `collection.occurrences.count`, about 60 columns. The
+collection's own links stay links: `collection.primaryReference.permid` and `.title`,
+`collection.additionalReferences.permid`. `include=identification.reference` expands the reference
+inside `identification` under `identification.reference.`, and `include=reference` the root
+identification's under `reference.`; either leaves the other as permid and title.
 
 **An included list of links.** With `include=additionalReferences`, a collections CSV replaces
 `additionalReferences.permid` with the same reference columns under `additionalReferences.`, as a

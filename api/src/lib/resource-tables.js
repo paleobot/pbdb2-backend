@@ -11,8 +11,9 @@
  *
  * Every version-chained resource here names a payload `source`, and its links
  * come from that source's x-link properties and items. The optional `links`
- * field is descriptor-declared enrichment for a resource with no source: `taxa`
- * and `occurrences`, read by their own repositories through linkProjections. A
+ * field is descriptor-declared enrichment for a resource its own repository reads
+ * (`taxa` and `occurrences`, through linkProjections); `occurrences` also names a
+ * source, which describes its records but is not read through. A
  * descriptor link is single-valued: a column on the resource's own row, or on a
  * row its repository joins one-to-one with it (`row`). A multi-valued link is
  * declared in a payload source, as an array of links. Other
@@ -39,9 +40,12 @@
  *   Absent for a derived table of typed columns (`taxa`), which the generic
  *   repository cannot read.
  * @property {boolean} [readOnly]    the resource has no write path; write verbs answer 405
- * @property {object} [source]       annotated payload source (payloadSchemas/). When present,
- *   reads are built with merge() and links come from the source's x-link properties
- *   and items, so the descriptor declares no `links`.
+ * @property {object} [source]       annotated payload source (payloadSchemas/): the source the
+ *   resource's records conform to. Its x-link properties and items drive link includes, CSV
+ *   columns and the published link components. Reads are built with merge() only for a
+ *   descriptor that also has a `jsonbColumn`; such a descriptor declares no `links`.
+ *   `occurrences` names one too, but is read by its own repository and keeps its `links`
+ *   for SQL projection.
  * @property {object} [exportSource] the source CSV columns come from, when it is not `source`:
  *   collections add the `occurrences.count` their route attaches
  * @property {ChildTable[]} [children] child tables merge() reads for a source-backed
@@ -60,9 +64,16 @@
  * @property {string} description  what the include adds to each record, for the parameter's description
  * @property {string} [link]  a LINK include: the source property it fills, either one link (an
  *   `x-link` property) or a list of links (an array whose `items` carry `x-link`); the annotation
- *   names the target. The link-include wrapper (link-includes.js) replaces each stub with the
- *   target's record. Absent for an include the resource's repository builds itself
- *   (`containingTaxa`).
+ *   names the target. A dotted path (`identification.reference`) walks through object properties
+ *   of the source to the link; an array is allowed only at its end. The link-include wrapper
+ *   (link-includes.js) replaces each stub with the target's record. Absent for an include the
+ *   resource's repository builds itself (`containingTaxa`).
+ * @property {string} [targetInclude]  an include OF THE LINK'S TARGET: the link stays a stub, and
+ *   the field that include is named for is added to it, from the target read with it
+ *   (`acceptedTaxon.containingTaxa` adds the taxon's `containingTaxa` to the `acceptedTaxon` stub).
+ *   It must be declared by the target's descriptor, and the include's name must be
+ *   `<link>.<targetInclude>` (resource-routes, "Named includes"; checked at startup). Absent, the
+ *   link is filled with the target's record and the name is `<link>`.
  * @property {boolean} [csv]  the include fits the CSV column model (csv-output); a CSV request
  *   with an include lacking it is a 400
  * @property {boolean} [singleDefault]  the single read carries it without being asked (its default
@@ -74,6 +85,7 @@ import { authoritySource } from '../../../payloadSchemas/authority.schema.js';
 import { collectionSource } from '../../../payloadSchemas/collection.schema.js';
 import { PUBLICATION_TYPES, referenceSource } from '../../../payloadSchemas/reference.schema.js';
 import { schemaSource } from '../../../payloadSchemas/schema.schema.js';
+import { occurrenceSource } from '../../../payloadSchemas/occurrence.schema.js';
 
 /**
  * Link targets: what a link declaration's `target` resolves to.
@@ -278,9 +290,46 @@ export const RESOURCE_DESCRIPTORS = {
   // (its accepted concept). The identified taxon itself is not a descriptor link:
   // its permid is a column, and it must survive having no `taxa` row (D4).
   // Its filters are link filters (a column, not a payload field).
+  //
+  // It names its `source` (the read it serves, never merge()d: there is no
+  // `jsonbColumn`), whose x-links drive its includes, CSV columns and published
+  // component, while the descriptor `links` drive SQL projection and `href`s
+  // (occurrence-includes design D6). Each include is named for the path it adds
+  // to: three fill a link, `acceptedTaxon.containingTaxa` adds only the chain to
+  // its stub (D3a). None is in a default set (a page can cite 650 collections
+  // and 829 taxa).
   occurrences: {
     table: 'occurrences',
     readOnly: true,
+    source: occurrenceSource,
+    includes: {
+      collection: {
+        description: "the collection's record, as `GET /collections?ids={permid}` returns it",
+        link: 'collection',
+        csv: true,
+      },
+      reference: {
+        description:
+          "the root identification's reference's full record, as `GET /references/{permid}` returns it",
+        link: 'reference',
+        csv: true,
+      },
+      'identification.reference': {
+        description:
+          "the winning identification's reference's full record, as `GET /references/{permid}` returns it",
+        link: 'identification.reference',
+        csv: true,
+      },
+      'acceptedTaxon.containingTaxa': {
+        description:
+          "the accepted taxon's classification, added to the `acceptedTaxon` link as its " +
+          '`containingTaxa`, as `GET /taxa/{permid}` returns it; the link is otherwise unchanged. ' +
+          "The identified taxon (`identification.taxon`) always has the same classification: every " +
+          "name of a taxon concept carries its concept's. Not available as CSV",
+        link: 'acceptedTaxon',
+        targetInclude: 'containingTaxa',
+      },
+    },
     links: {
       collection: { target: 'collections', on: 'id', via: 'collection_id' },
       reference: { target: 'references', on: 'id', via: 'reference_id' },

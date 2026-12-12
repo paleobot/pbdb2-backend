@@ -212,19 +212,26 @@ export function publishedComponents() {
     additionalProperties: false,
   };
 
-  // A link an include fills (`reference` on authorities) carries its target's
-  // whole record, so its component also describes every field of the target's,
-  // optional: one component for the link with and without the include.
+  // A link an include fills (`reference` on authorities, `collection` on
+  // occurrences) carries its target's list record, so its component also
+  // describes every field of the target's, optional: one component for the link
+  // with and without the include. A link a target include adds to
+  // (`acceptedTaxon.containingTaxa`) gains only that field: `TaxonLink` gets
+  // `containingTaxa`, the taxon component's own.
   const published = [collection, reference, authority, schema, character, state, taxon, occurrence, identification];
-  for (const target of filledLinkTargets()) {
+  for (const [target, adds] of filledLinkTargets()) {
     const link = links.get(target)?.schema;
     const full = published.find((component) => component.$id === LINK_TARGET_NAMES[target]);
     if (!link || !full) throw new Error(`No published link or component for the filled link target '${target}'`);
-    const extra = Object.entries(full.properties).filter(([key]) => !(key in link.properties));
+    const fields = adds === 'record' ? Object.keys(full.properties) : [...adds];
+    const extra = fields.filter((key) => !(key in link.properties)).map((key) => [key, full.properties[key]]);
     link.properties = { ...link.properties, ...structuredClone(Object.fromEntries(extra)) };
-    link.description +=
-      ` When the read includes the ${LINK_TARGET_NAMES[target].toLowerCase()}, the link also carries every field ` +
-      `of its full record, as \`…/api/v1/${target}/{permid}\` returns it; otherwise only these three.`;
+    const name = LINK_TARGET_NAMES[target].toLowerCase();
+    link.description += adds === 'record'
+      ? ` When the read includes the ${name}, the link also carries every field of its record, as ` +
+        `\`…/api/v1/${target}?ids={permid}\` returns it; otherwise only these three.`
+      : ` An include naming the link followed by ${fields.map((f) => `\`.${f}\``).join(' or ')} adds that ` +
+        'field to it, as the target\'s own read returns it; otherwise it has only these three.';
   }
 
   return [

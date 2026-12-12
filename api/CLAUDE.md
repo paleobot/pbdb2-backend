@@ -68,7 +68,10 @@ src/
   lib/csv.js            CSV columns from a source's `out` variant, cells, RFC 4180 lines
   lib/ris.js            RIS records for references: TY by type, tags in a fixed order
   lib/export.js         a list read in a non-JSON format: page, ids, or streamed whole result
-  lib/link-includes.js  link includes: fills a link's stubs with its target's records (one read per target per page)
+  lib/link-includes.js  link includes: fills a link's stubs with its target's records, or adds a target
+                        include's field to them (one read per target and target include per page)
+  lib/target-reads.js   each fillable group's read (repository + hydrate), shared by its own route and
+                        every route whose includes fill it (references, collections, taxa)
   plugins/              autoloaded first (fastify-plugin wrapped, global)
     envelope.js         reply.sendData / reply.sendList → { data, meta, links }, + their schemas
     discovery.js        /, /api, /api/v1 index documents: children in data.resources
@@ -156,7 +159,11 @@ docs/                   design notes (e.g. response-envelope rationale)
   only, no 405s, no CSV, 404 for an unknown occurrence or another occurrence's
   identification; they read through `merge(identificationSource, …)`. A taxon
   permid with no `taxa` row is `{ permid }` with no `href` (`link-hydration.js`
-  skips a `taxa` link with no `name`). Client notes: `docs/occurrences.md`.
+  skips a `taxa` link with no `name`). The descriptor names `occurrenceSource` as its `source`
+  (never merge()d: no `jsonbColumn`) for its includes, CSV and published component, and keeps its
+  `links` for SQL projection. Four includes, none by default: `collection`, `reference`,
+  `identification.reference`, `acceptedTaxon.containingTaxa` (the identified taxon's chain is always
+  the accepted one's, so it has no include). Client notes: `docs/occurrences.md`.
 - **Link filters** are descriptor `filters` whose kind matches a column, not a
   payload field (`linkPermid`, `taxonExact`, `taxonSubtree` in
   `lib/field-filter-ops.js`): one permid of a declared `prefix`, enforced by the
@@ -176,10 +183,10 @@ docs/                   design notes (e.g. response-envelope rationale)
   variant as published (`lib/published-schemas.js`), which
   `test/source-reads.test.js` checks. The first reverse relation is
   `occurrences: { count, href }`, last on every collection:
-  - the collections route wraps its repository so each read sets the counts with
-    one query (`countOccurrencesByCollection` in `lib/occurrence-repository.js`,
-    using the `collection` filter's head-row rule);
-  - its own `hydrate` adds `href: …/occurrences?collection=<permid>`;
+  - the collections read (`lib/target-reads.js`) wraps its repository so each read
+    sets the counts with one query (`countOccurrencesByCollection` in
+    `lib/occurrence-repository.js`, using the `collection` filter's head-row rule);
+  - its `hydrate` adds `href: …/occurrences?collection=<permid>`;
   - it is published read-only on `Collection`, where it is not required;
   - the CSV gets `occurrences.count` from the descriptor's `exportSource`; the
     payload source is unchanged.
@@ -220,30 +227,44 @@ docs/                   design notes (e.g. response-envelope rationale)
   `publicationCity` (`allWords`) and `bookType` (`eq`) on fields only some types
   allow. Those match on any type; their `note` (`allowedOn()`) names the types
   that allow the field. The text kinds use the `unaccent` extension (`db/02-core.sql`).
-- **Named includes:** a descriptor's `includes` (`{ name: { description, link?, csv?, singleDefault? } }`)
+- **Named includes:** a descriptor's `includes` (`{ name: { description, link?, targetInclude?, csv?, singleDefault? } }`)
   declares names a read accepts as one comma-separated `include` (list and single read alike).
   `normalizeQuery` splits it; the schema enumerates the names (an unknown, empty or repeated
   `include` is a 400), and `collectIncludes` hands the repository a `Set`. Each read has a default
   include set: a list's is empty; a single read's is its `singleDefault` names. Asking for a
-  default name changes nothing. An include's name is the name of the field it adds or fills
+  default name changes nothing. An include's name is the path of the field it adds or fills
   (`reference` fills `reference`, `containingTaxa` adds `containingTaxa`). Two kinds:
-  - a **link include** (`link: '<x-link property>'`, one link or an array whose `items` are links)
-    is filled by `withLinkIncludes` (`lib/link-includes.js`), which wraps the route's repository:
-    for each target, the distinct permids of every requested include into it are read in ONE
-    `readHeads({ ids, page: { limit: ids.length } })` of the target route's own repository (not
-    capped at `MAX_LIMIT`: a collections page can cite 1,909), and each stub, or array item in
-    place, is replaced by that record (a permid not returned keeps its stub; `null` stays `null`).
-    The wrapper applies `singleDefault` on `readHead`. With no database the stub stays unfilled.
-    `reference` on authorities, and `primaryReference` and `additionalReferences` on collections
-    and schemas (`REFERENCE_INCLUDES`; only `primaryReference` is a single read default);
+  - a **link include** (`link: '<x-link path>'`: one link or an array whose `items` are links, at
+    the end of a dotted path through embedded objects, `identification.reference`) is filled by
+    `withLinkIncludes` (`lib/link-includes.js`), which wraps the route's repository. A name adds
+    exactly the field its last step names: ending at the link, it FILLS the link with the target's
+    record; with a `targetInclude` (`acceptedTaxon.containingTaxa`, `targetInclude: 'containingTaxa'`)
+    the link stays a stub and only that include's field is ADDED to it. `linkIncludes()` checks at
+    startup that the path resolves, the target declares the target include, and the name is `link`
+    or `link.targetInclude`. Targets are the target routes' own reads from `lib/target-reads.js`
+    (`{ repository, hydrate }`, built for the target group's own prefix), so a filled record is
+    exactly the target's list item (a filled collection carries `occurrences: { count, href }`) and
+    an added chain has its entries' `href`s; single-read defaults do not apply (one level deep). For
+    each target and target include, the distinct permids of every requested include into it are read
+    in ONE `readHeads({ ids, page: { limit: ids.length }, includes })` (not capped at `MAX_LIMIT`: a
+    collections page can cite 1,909), each record is hydrated, and each stub, or array item in place,
+    is replaced by a copy or given the added field (a permid not returned keeps its bare stub; a
+    `null` link or embedded object stays `null`). The wrapper applies
+    `singleDefault` on `readHead`. With no database the stub stays unfilled. `reference` on
+    authorities; `primaryReference` and `additionalReferences` on collections and schemas
+    (`REFERENCE_INCLUDES`; only `primaryReference` is a single read default); the four on
+    occurrences;
   - an include its repository builds itself (`containingTaxa` on taxa, the chain), where
     `singleDefault` only documents what `readHead` always attaches.
   An include flagged `csv` is served in CSV; any other include in CSV/RIS is a 400
-  (`lib/export.js`). A CSV link include expands the link into its target's `out` columns under the
-  link's path (`csvColumns(source, { expand })`), an array of links as an array of objects (`|`
+  (`lib/export.js`). A CSV link include expands the link into its target's CSV columns
+  (`exportSource ?? source`, so a collection brings `occurrences.count`) under the link's dotted
+  path (`csvColumns(source, { expand })`), an array of links as an array of objects (`|`
   between items, `;` inside one), so `listReadHandler` caches one serializer per include set. A
   target some link include fills (`filledLinkTargets()`) gets every field of its
-  published component on its `<Target>Link` component, optional (`ReferenceLink`); other link
+  published component on its `<Target>Link` component, optional (`ReferenceLink`,
+  `CollectionLink`); a target that a target include only adds to gets that field alone
+  (`TaxonLink`: `containingTaxa`); other link
   components stay `permid` + label + `href`. The document lifts each parameter's `style` and
   `explode` out of its schema (`liftParameterFields`, `plugins/openapi.js`). Rules:
   `docs/api-design-backlog.md`, "Including related resources".

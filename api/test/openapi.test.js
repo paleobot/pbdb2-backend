@@ -139,6 +139,36 @@ test('ReferenceLink carries the reference\'s fields, optional; AuthorityLink sta
   assert.doesNotMatch(schemas.AuthorityLink.description, /includes/);
 });
 
+test('occurrences document four includes, none a default', () => {
+  for (const path of ['/api/v1/occurrences', '/api/v1/occurrences/{permid}']) {
+    const include = doc.paths[path].get.parameters.find((p) => p.name === 'include');
+    assert.deepEqual(
+      include.schema.items.enum,
+      ['collection', 'reference', 'identification.reference', 'acceptedTaxon.containingTaxa'],
+      path,
+    );
+    assert.equal(include.style, 'form');
+    assert.equal(include.explode, false);
+    assert.doesNotMatch(include.description, /always includes/, path);
+    assert.match(include.description, /Nothing is included unless named here/, path);
+    assert.match(include.description, /`identification\.taxon`\) always has the same classification/, path);
+  }
+});
+
+test('CollectionLink carries the collection\'s fields; TaxonLink only the chain an include adds', () => {
+  const schemas = doc.components.schemas;
+  const collection = schemas.CollectionLink;
+  for (const field of ['permid', 'name', 'href', 'location', 'primaryReference', 'occurrences']) {
+    assert.ok(field in collection.properties, field);
+  }
+  assert.match(collection.description, /When the read includes the collection, the link also carries/);
+  assert.match(collection.description, /\?ids=\{permid\}` returns it/);
+  const taxon = schemas.TaxonLink;
+  assert.deepEqual(Object.keys(taxon.properties), ['permid', 'name', 'href', 'containingTaxa']);
+  assert.match(taxon.description, /followed by `\.containingTaxa` adds that field/);
+  for (const link of [collection, taxon]) assert.deepEqual(link.required, ['permid']);
+});
+
 const RIS = 'application/x-research-info-systems';
 const JSON_CSV = ['application/json', 'text/csv'];
 

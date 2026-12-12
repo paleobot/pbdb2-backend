@@ -19,7 +19,8 @@
  *
  * Both reads accept the reference includes (`primaryReference`, the single
  * read's default, and `additionalReferences`), filled by wrapping the repository
- * with `withLinkIncludes` as the uniform groups do. The single read hands its
+ * with `withLinkIncludes` (from the references route's own read,
+ * lib/target-reads.js) as the uniform groups do. The single read hands its
  * include set to `readHead`, so the schema part equals the list's record under
  * the same include set; the character tree is unaffected.
  */
@@ -31,6 +32,7 @@ import { hydrateSourceLinks } from '../../../../lib/link-hydration.js';
 import { listReadHandler, listRouteSchema, singleRouteSchema } from '../../../../lib/crud-routes.js';
 import { withLinkIncludes } from '../../../../lib/link-includes.js';
 import { collectIncludes } from '../../../../lib/list-filters.js';
+import { targetReads } from '../../../../lib/target-reads.js';
 
 const stubSchema = (permid = 'sch-00000000') => ({
   permid,
@@ -59,7 +61,7 @@ export default async function schemas(fastify) {
   const repository = withLinkIncludes(repositoryForResource(fastify, 'schemas'), {
     source,
     includes,
-    targets: { references: repositoryForResource(fastify, 'references') },
+    targets: targetReads(fastify, ['references']),
   });
   const hydrate = (record) =>
     hydrateSourceLinks(record, source, fastify.prefix, fastify.publicBaseUrl);

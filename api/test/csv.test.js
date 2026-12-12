@@ -6,6 +6,8 @@ import { authoritySource } from '../../payloadSchemas/authority.schema.js';
 import { collectionSource } from '../../payloadSchemas/collection.schema.js';
 import { referenceSource } from '../../payloadSchemas/reference.schema.js';
 import { taxonSource } from '../../payloadSchemas/taxon.schema.js';
+import { occurrenceSource } from '../../payloadSchemas/occurrence.schema.js';
+import { descriptorFor } from '../src/lib/resource-tables.js';
 import { parseCsv } from './csv-parse.js';
 
 /**
@@ -177,4 +179,19 @@ test('an expanded array of links gives its target\'s columns as an array of obje
   assert.equal(cell('additionalReferences.permid'), 'REF-1-00|REF-2-00|REF-3-00');
   assert.equal(cell('additionalReferences.title'), 'T1||T3');
   assert.equal(cell('additionalReferences.authors.familyName'), 'Smith;Jo\\;nes|Lee|');
+});
+
+test('an occurrence expands its collection into the collections CSV and a link inside its identification', () => {
+  const collectionCsv = descriptorFor('collections').exportSource;
+  const expand = { collection: collectionCsv, 'identification.reference': referenceSource };
+  const got = csvColumns(occurrenceSource, { expand }).map((c) => c.name);
+
+  const under = (prefix, source) => names(source).map((n) => `${prefix}.${n}`);
+  const collectionColumns = got.filter((n) => n.startsWith('collection.'));
+  assert.deepEqual(collectionColumns, under('collection', collectionCsv));
+  assert.ok(collectionColumns.includes('collection.occurrences.count'));
+  assert.deepEqual(got.filter((n) => n.startsWith('identification.reference.')), under('identification.reference', referenceSource));
+  assert.ok(got.includes('reference.permid') && got.includes('reference.title'));
+  assert.equal(got.includes('reference.publicationType'), false, 'the root reference stays a link');
+  assert.equal(got.some((n) => n.endsWith('href')), false);
 });

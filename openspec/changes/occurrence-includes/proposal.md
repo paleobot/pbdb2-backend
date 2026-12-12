@@ -17,30 +17,33 @@ target's own include (the accepted taxon's classification).
   - `reference`: fills the root identification's `reference` with the reference's record;
   - `identification.reference`: fills the winning identification's `reference`, inside the embedded
     `identification`, with the reference's record;
-  - `acceptedTaxon.containingTaxa`: fills `acceptedTaxon` with the taxon's record **and** its
-    `containingTaxa` chain.
-- **Path rule.** A dotted include name is the path to what it fills. A step through an embedded
-  object walks into it (`identification.`); a step through a link fills that link, and what follows
-  is an include of the link's target (`acceptedTaxon.containingTaxa` is the taxa read's own
-  `containingTaxa`). Filling the link is implied by the path.
+  - `acceptedTaxon.containingTaxa`: adds the accepted taxon's `containingTaxa` chain to the
+    `acceptedTaxon` stub, which otherwise stays a stub.
+- **Path rule.** A dotted include name is the path to what it adds, and adds exactly the field its
+  last step names. A step through an embedded object walks into it (`identification.`). A name that
+  ends at a link fills that link; a name that continues past a link names an include of the link's
+  target, whose one field is added to the stub (`acceptedTaxon.containingTaxa` is the taxa read's
+  own `containingTaxa`). The link itself is not filled. (Revised 2026-12-11 after the first
+  implementation filled the whole taxon; design D3a.)
 - **No `identification.taxon.containingTaxa`.** The identified taxon's chain is always the accepted
   taxon's: `classification_path` is built once per concept, and every name in a concept carries it.
   On localhost, 425,229 of 1,958,994 occurrences are identified under a non-accepted name, and none
   has a different chain. One include is enough; the docs say so.
-- **No `acceptedTaxon` alone.** Filling the taxon without its chain adds rank, status and two stubs;
-  no caller wants it yet.
+- **No `acceptedTaxon` alone.** Filling the taxon adds rank, status and two stubs; no caller wants it
+  yet. If one does, `include=acceptedTaxon,acceptedTaxon.containingTaxa` composes the two.
 - **No default include set.** The occurrence list and single read both default to none.
 - **A filled record is the target's list record.** Each filled link is exactly what the target's list
-  returns for that permid with the include's tail as its include set (`GET /collections?ids=X`,
-  `GET /taxa?ids=X&include=containingTaxa`), with every `href` the target route adds, including a
-  filled collection's `occurrences: { count, href }`. Filled records do not get their own targets'
-  single-read defaults, so a filled collection's `primaryReference` is a stub.
+  returns for that permid (`GET /collections?ids=X`), with every `href` the target route adds,
+  including a filled collection's `occurrences: { count, href }`. Filled records do not get their
+  own targets' single-read defaults, so a filled collection's `primaryReference` is a stub. An added
+  field is likewise exactly the target list item's (`GET /taxa?ids=X&include=containingTaxa`), chain
+  `href`s included.
 - **CSV.** `collection`, `reference` and `identification.reference` fit the column model: the
   target's CSV columns under the field's path (`collection.`, `reference.`,
   `identification.reference.`). `acceptedTaxon.containingTaxa` is a 400 in CSV for now, like
   `containingTaxa` on taxa; the backlog records that it may get a CSV form later.
-- **Published components.** `CollectionLink` and `TaxonLink` gain every field of `Collection` and
-  `Taxon` as optional, as `ReferenceLink` already does.
+- **Published components.** `CollectionLink` gains every field of `Collection` as optional, as
+  `ReferenceLink` already does; `TaxonLink` gains only `containingTaxa`.
 
 Not in this change:
 - `include=occurrences` on collections, and taxon → occurrences.
@@ -58,13 +61,14 @@ None.
 - `occurrence-reads`: a new requirement for occurrence includes: the four names, what each fills,
   no default set, the same chain for identified and accepted taxa.
 - `resource-routes`: "Named includes" states the path rule for dotted names (embedded objects walked,
-  a link filled, a trailing target include).
-- `reference-enrichment`: link includes reach a link inside an embedded object, fill a link with the
-  target's record read with a target include, and a filled record is the target's list record with
-  its route's `href`s and reverse relations.
+  a name ending at a link fills it, a trailing target include adds its one field to the stub).
+- `reference-enrichment`: link includes reach a link inside an embedded object; a filled record is
+  the target's list record with its route's `href`s and reverse relations; a target include adds its
+  one field, as the target's list item carries it, to the stub.
 - `csv-output`: "Only includes that flatten are available in CSV" names the occurrence includes that
   fit and the one that does not; an expanded link takes its target's CSV columns.
-- `api-description`: `CollectionLink` and `TaxonLink` carry their targets' fields as optional; the
+- `api-description`: `CollectionLink` carries the collection's fields as optional and `TaxonLink`
+  the added `containingTaxa`; the
   occurrence list and single read document `include`.
 
 ## Impact
@@ -73,9 +77,9 @@ None.
   400 on occurrences and is now accepted.
 - **Code (`api/`):**
   - `lib/resource-tables.js`: the occurrences descriptor names its source and declares includes; an
-    include may name its target's includes;
-  - `lib/link-includes.js`: dotted link paths, target includes passed to the target read, target
-    records hydrated by the target route's own hydration;
+    include may name one include of its target;
+  - `lib/link-includes.js`: dotted link paths, a target include whose field is added to the stub,
+    target records hydrated by the target route's own hydration;
   - a shared per-target read (repository plus hydration) used by the target routes themselves and
     by every route whose includes fill them, so a filled record cannot drift from the target's own;
   - `routes/api/v1/occurrences/index.js`, and the collections, taxa, authorities and schemas routes

@@ -270,6 +270,28 @@ in the response, read through `winning_identification_id`.
   deferred until someone needs it. Measurements: the change's design.md, D8 and "Verification".
 - **A name filter** (`?genus=…` or name search) is what would reach the 51,317 occurrences with no
   `taxon_permid`. See the name-block question above.
+- **Linking an occurrence to its identifications (parked 2026-12-11).** An occurrence doesn't link to
+  its own `/occurrences/{permid}/identifications` list; only the winner's `identification.href`
+  points into it. The reverse-relation pattern ("Including related resources") would add
+  `identifications: { count, href }`, always present, with an `include=identifications` later to
+  fill it. The count costs one indexed query per page. The include would never need paging: on
+  localhost 98.34% of occurrences have one current identification, 1.57% have two, and the most is
+  7. The subpath stays either way: it gives each identification a URL, pages the list, and is where
+  a reidentification would be written.
+  The snag is the name: `identification` (the embedded winner) beside `identifications` (the
+  relation) reads like a typo. Options considered:
+  - **A.** Rename the winner (`currentIdentification`, or `latestIdentification` /
+    `acceptedIdentification`) and keep `identifications` for the relation, matching its URL segment
+    as `occurrences` does on collections. Breaking, no alias; CSV columns and the
+    `identification.reference` include are renamed with it. Leaning A.
+  - **B.** Keep `identification` and name the relation `identificationHistory`. No rename, but the
+    field no longer matches the URL, and "history" collides with `/versions`.
+  - **C.** Fold the winner in (`identifications: { count, href, current }`). Rejected: it buries the
+    occurrence's name a level down.
+  Open questions, if an include comes: the embedded winner lifts its ranks while the full record
+  nests them, so the winner would appear in two shapes in one response; and whether the winner
+  should repeat in the list (probably yes: the list is the whole set and the winner a pointer into
+  it, unlike the primary reference in `additionalReferences`).
 
 ## Database-level validation
 
@@ -461,10 +483,9 @@ Still open:
   subtree for every taxon on a page (Mammalia alone is about 94,000 occurrences). It probably gets
   `{ href }` by default.
 - References → occurrences needs a filter first.
-- A collection filled by a later `include=collection` on occurrences is read from the collections
-  repository, without the route's count wrapper, so it carries no `occurrences`. That is still
-  valid against a link component whose target fields are all optional. Whether filled records carry
-  reverse relations is decided with nested includes.
+- ~~A collection filled by a later `include=collection` on occurrences carries no `occurrences`.~~
+  Settled by `occurrence-includes` (update of 2026-12-11 below): a filled record is the target's
+  list record, reverse relations included.
 
 **Update 2026-12-11: an include is named after its field** (`rename-classification-include`). An
 include's name is the name of the field it adds or fills: `reference`, `primaryReference`,
@@ -482,6 +503,49 @@ The rule lets a dotted include name be a path of fields, which the occurrences i
 
 *Reasoning:* discussion of 2026-12-11;
 `openspec/changes/rename-classification-include/design.md`.
+
+**Update 2026-12-11: occurrence includes** (`occurrence-includes`). Occurrences declare four
+includes, none in a default set: `collection`, `reference`, `identification.reference` and
+`acceptedTaxon.containingTaxa`. Decided:
+- **The path rule is enforced, and a name adds exactly the field its last step names.** An object
+  step walks into the embedded object. A name ending at a link fills the link. A name continuing
+  past a link names one include of the link's target, and only that include's field is added to
+  the stub: `acceptedTaxon.containingTaxa` gives `{ permid, name, containingTaxa, href }`, not the
+  whole taxon. An include's name must be `link` or `link.targetInclude`, checked at startup.
+  (Revised the same day: the first implementation filled the whole taxon as well, and the name
+  read as the chain alone. Under the revision names compose: the whole taxon with its chain would
+  be `acceptedTaxon,acceptedTaxon.containingTaxa`. Design D3a.)
+- **A filled record is the target's list record**, exactly what `GET /<target>?ids=<permid>`
+  returns, through the target route's own read and hydration (`api/src/lib/target-reads.js`). So a
+  filled collection carries `occurrences: { count, href }` and the `href`s on its own links, and an
+  added chain its entries' `href`s. The target's single-read defaults do not apply: filling is one
+  level deep, so a filled collection's `primaryReference` stays a stub.
+- **One read per target and target include**, so `reference` and `identification.reference` share a
+  references read.
+- **Only the accepted taxon's chain.** The identified taxon's chain is always the accepted one's:
+  the classification is built per concept (0 differences in 425,229 occurrences identified under a
+  non-accepted name), so `identification.taxon.containingTaxa` would repeat it. `acceptedTaxon`
+  alone (the taxon without its chain) is left out: no caller wants it yet.
+- **CSV:** `collection` expands into the collections CSV's columns (with
+  `collection.occurrences.count`), the references into the reference's. Chain includes on
+  occurrences are a 400 in CSV for now. They may get a CSV form later, as a permid-chain column
+  (the root-ward permids, as proposed for `containingTaxa` above) or as rank columns, decided with
+  the taxa one.
+
+Worst localhost page of 1,000 with all four: about 120 ms and 7.3 MB, against 27 ms and 1.1 MB without
+(measurements in the change's design.md).
+
+**Declared, not derived (discussed 2026-12-11).** A derived include vocabulary, every `x-link` path
+up to a depth limit, is feasible: the grammar is already recursive (`collection.primaryReference`
+would be one declaration today), and the vocabulary stays small, about 13 occurrence paths at depth
+2. It stays declared for now, because derivation would:
+- bring back paths left out on purpose (`acceptedTaxon` alone,
+  `identification.taxon.containingTaxa`);
+- compound fan-out at each level;
+- make CSV fit structural rather than decided per include.
+
+Revisit when declared paths pile up. Moving to derivation later is additive: every declared name is
+also a derived one.
 
 ## Full URLs in links
 

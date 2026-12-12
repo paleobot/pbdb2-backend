@@ -76,6 +76,33 @@ const REFS = [
   { k: '2', v: 'REF-2-00', l0: 'Where it was renamed', removed: false },
 ];
 
+// The include targets' rows. COL-1-00's primary is ref 1 and its additional refs 1 and 2.
+const place = { toponym: { administrativeArea: { admin0: 'US', admin1: 'US-MT' } }, scale: 'outcrop' };
+const COLLECTION_HEADS = [
+  { id: '101', permid: 'COL-1-00', payload: { name: 'A quarry', location: place }, location: null, reference_id: '1' },
+];
+const COLLECTION_CHILD_ROWS = [{ parent: '101', id: '30', reference_id: '1' }, { parent: '101', id: '31', reference_id: '2' }];
+const REFERENCE_HEADS = [
+  { permid: 'REF-1-00', payload: { publicationType: 'other', title: 'Where it was found', authors: [{ familyName: 'Smith' }], publicationYear: '1990' } },
+  { permid: 'REF-2-00', payload: { publicationType: 'other', title: 'Where it was renamed', authors: [{ familyName: 'Lee' }], publicationYear: '2001' } },
+];
+// The accepted taxon, two levels below a class; its own concept ends its path.
+const TAXON_ROWS = [
+  {
+    permid: 'TXN-1-00', name: 'Dielasma senior', rank: 'species', nomenclaturalStatus: null,
+    classification_path: 'TXN-5-00.TXN-6-00.TXN-1-00',
+    authority: { citation: 'King 1859', permid: 'AUT-1-00' },
+    accepted: { name: 'Dielasma senior', permid: 'TXN-1-00' },
+  },
+];
+const ANCESTORS = [
+  { concept_permid: 'TXN-5-00', permid: 'TXN-5-00', name: 'Rhynchonellata', rank: 'class' },
+  { concept_permid: 'TXN-6-00', permid: 'TXN-6-00', name: 'Dielasma', rank: 'genus' },
+];
+
+/** The rows whose permid is among the `= ANY($1)` values, as a `readHeads({ ids })` statement selects. */
+const byIds = (rows, values) => rows.filter((r) => values[0].includes(r.permid));
+
 /** A fake pg answering each statement by its shape. Rows are cloned per call: hydration mutates. */
 function fakeOccurrencePg() {
   const calls = [];
@@ -88,6 +115,12 @@ function fakeOccurrencePg() {
       if (text.startsWith('SELECT 1 FROM occurrences')) {
         return { rows: OCCURRENCE_ROWS.some((r) => r.permid === values[0]) ? [{}] : [] };
       }
+      // The include targets' own reads (lib/target-reads.js).
+      if (text.includes('count(*)::int AS count')) return { rows: [{ permid: 'COL-1-00', count: 2 }] };
+      if (text.includes('"reference" AS payload FROM "refs"')) return { rows: clone(byIds(REFERENCE_HEADS, values)) };
+      if (text.includes('FROM "collections" WHERE')) return { rows: clone(byIds(COLLECTION_HEADS, values)) };
+      if (text.includes('FROM "additional_collection_refs"')) return { rows: clone(COLLECTION_CHILD_ROWS) };
+      if (/FROM taxa t .*concept_permid = ANY/.test(text)) return { rows: clone(ANCESTORS) };
       if (/FROM "taxa"/.test(text)) return { rows: clone(TAXA) };
       if (/FROM "refs"/.test(text)) return { rows: clone(REFS) };
       if (/FROM identifications i/.test(text)) {
@@ -100,11 +133,12 @@ function fakeOccurrencePg() {
         return { rows: clone(rows) };
       }
       if (/FROM occurrences o/.test(text)) {
-        const rows = /WHERE o\.permid = \$1/.test(text)
-          ? OCCURRENCE_ROWS.filter((r) => r.permid === values[0])
-          : OCCURRENCE_ROWS;
+        let rows = OCCURRENCE_ROWS;
+        if (/WHERE o\.permid = \$1/.test(text)) rows = rows.filter((r) => r.permid === values[0]);
+        if (/o\.permid = ANY\(\$1\)/.test(text)) rows = byIds(rows, values);
         return { rows: clone(rows) };
       }
+      if (/FROM taxa t /.test(text)) return { rows: clone(byIds(TAXON_ROWS, values)) };
       throw new Error(`unexpected query: ${text}`);
     },
   };
@@ -319,7 +353,7 @@ test('the description documents four occurrence GETs, the three link filters and
   for (const path of paths) assert.deepEqual(Object.keys(doc.paths[path]), ['get'], path);
 
   const params = Object.fromEntries(doc.paths['/api/v1/occurrences'].get.parameters.map((p) => [p.name, p]));
-  assert.deepEqual(Object.keys(params), ['ids', 'limit', 'cursor', 'collection', 'taxon', 'withinTaxon']);
+  assert.deepEqual(Object.keys(params), ['ids', 'limit', 'cursor', 'collection', 'taxon', 'withinTaxon', 'include']);
   assert.equal(params.collection.schema.pattern, '^COL-\\d+-\\d{2}$');
   assert.equal(params.withinTaxon.schema.pattern, '^TXN-\\d+-\\d{2}$');
   const nested = doc.paths['/api/v1/occurrences/{permid}/identifications'].get.parameters.map((p) => p.name);
@@ -344,4 +378,137 @@ test('occurrence CSV columns come from the occurrence source, with no href', asy
   assert.equal(row['identification.reference.permid'], 'REF-2-00');
   assert.equal(row['reference.permid'], 'REF-1-00');
   assert.equal(row['identification.name'], 'Dielasma cf. bovidens');
+});
+
+// ---------- includes (occurrence-includes) ----------
+
+const INCLUDES = ['collection', 'reference', 'identification.reference', 'acceptedTaxon.containingTaxa'];
+const withoutHref = ({ href: _href, ...rest }) => rest;
+
+test('each include fills only its field; no include reads no target', async (t) => {
+  const pg = fakeOccurrencePg();
+  const instance = app(t, { pg });
+  const plain = (await get(instance, '/api/v1/occurrences')).json().data;
+  assert.equal(pg.calls.some((c) => /FROM "collections"|AS payload FROM "refs"|FROM taxa t /.test(c.text)), false);
+
+  const field = {
+    collection: (o) => o.collection,
+    reference: (o) => o.reference,
+    'identification.reference': (o) => o.identification.reference,
+    'acceptedTaxon.containingTaxa': (o) => o.acceptedTaxon,
+  };
+  for (const name of INCLUDES) {
+    const body = (await get(instance, `/api/v1/occurrences?include=${name}`)).json();
+    assert.equal(body.data.length, plain.length, name);
+    assertEnvelope('list', 'Occurrence', body);
+    const [filled] = body.data;
+    assert.notDeepEqual(field[name](filled), field[name](plain[0]), `${name} fills its field`);
+    for (const other of INCLUDES.filter((n) => n !== name)) {
+      assert.deepEqual(field[other](filled), field[other](plain[0]), `${name} leaves ${other}`);
+    }
+  }
+});
+
+test('the single read has no default include set, and with an include equals the ids item', async (t) => {
+  const instance = app(t);
+  const { data } = (await get(instance, `/api/v1/occurrences/${OCC}`)).json();
+  assert.deepEqual(Object.keys(data.collection), ['permid', 'name', 'href']);
+  assert.deepEqual(Object.keys(data.reference), ['permid', 'title', 'href']);
+  assert.deepEqual(Object.keys(data.identification.reference), ['permid', 'title', 'href']);
+  assert.deepEqual(Object.keys(data.acceptedTaxon), ['permid', 'name', 'href']);
+
+  const all = INCLUDES.join(',');
+  const single = (await get(instance, `/api/v1/occurrences/${OCC}?include=${all}`)).json();
+  assertEnvelope('single', 'Occurrence', single);
+  const [item] = (await get(instance, `/api/v1/occurrences?ids=${OCC}&include=${all}`)).json().data;
+  assert.deepEqual(single.data, item);
+});
+
+test('a filled collection is the collections ids item, with its count and hrefs, its primary a stub', async (t) => {
+  const instance = app(t);
+  const { data: [occ] } = (await get(instance, `/api/v1/occurrences?ids=${OCC}&include=collection`)).json();
+  const { data: [collection] } = (await get(instance, '/api/v1/collections?ids=COL-1-00')).json();
+
+  assert.equal(occ.collection.href, `${BASE}/api/v1/collections/COL-1-00`);
+  assert.deepEqual(withoutHref(occ.collection), collection);
+  assert.deepEqual(occ.collection.occurrences, { count: 2, href: `${BASE}/api/v1/occurrences?collection=COL-1-00` });
+  assert.deepEqual(occ.collection.primaryReference, {
+    permid: 'REF-1-00', title: 'Where it was found', href: `${BASE}/api/v1/references/REF-1-00`,
+  });
+  assert.deepEqual(occ.collection.additionalReferences.map((r) => r.href), [
+    `${BASE}/api/v1/references/REF-1-00`, `${BASE}/api/v1/references/REF-2-00`,
+  ]);
+});
+
+test('the accepted taxon\'s chain is added to its stub, as the taxa read gives it, every entry with an href', async (t) => {
+  const instance = app(t);
+  const url = `/api/v1/occurrences?ids=${OCC}&include=acceptedTaxon.containingTaxa`;
+  const { data: [occ] } = (await get(instance, url)).json();
+  const { data: [taxon] } = (await get(instance, '/api/v1/taxa?ids=TXN-1-00&include=containingTaxa')).json();
+
+  assert.deepEqual(Object.keys(occ.acceptedTaxon), ['permid', 'name', 'containingTaxa', 'href']);
+  assert.equal(occ.acceptedTaxon.href, `${BASE}/api/v1/taxa/TXN-1-00`);
+  assert.deepEqual(occ.acceptedTaxon.containingTaxa, taxon.containingTaxa);
+  const chain = [];
+  for (let node = occ.acceptedTaxon.containingTaxa; node; node = node.containingTaxa) chain.push(node.href);
+  assert.deepEqual(chain, [`${BASE}/api/v1/taxa/TXN-6-00`, `${BASE}/api/v1/taxa/TXN-5-00`]);
+  // The identified taxon is not touched.
+  assert.deepEqual(Object.keys(occ.identification.taxon), ['permid', 'name', 'href']);
+});
+
+test('the two reference includes are filled independently, from one references read', async (t) => {
+  const pg = fakeOccurrencePg();
+  const instance = app(t, { pg });
+  const winner = (await get(instance, `/api/v1/occurrences/${OCC}?include=identification.reference`)).json().data;
+  assert.equal(winner.identification.reference.publicationYear, '2001');
+  assert.equal(winner.identification.reference.href, `${BASE}/api/v1/references/REF-2-00`);
+  assert.deepEqual(Object.keys(winner.reference), ['permid', 'title', 'href']);
+
+  pg.calls.length = 0;
+  const both = (await get(instance, '/api/v1/occurrences?include=reference,identification.reference')).json();
+  assertEnvelope('list', 'Occurrence', both);
+  const reads = pg.calls.filter((c) => c.text.includes('"reference" AS payload FROM "refs"'));
+  assert.equal(reads.length, 1);
+  assert.deepEqual(reads[0].values[0].toSorted(), ['REF-1-00', 'REF-2-00']);
+});
+
+test('a null accepted taxon stays null, and an undeclared include is a 400 listing the four', async (t) => {
+  const instance = app(t);
+  const orphan = (await get(instance, `/api/v1/occurrences/${ORPHAN}?include=acceptedTaxon.containingTaxa`)).json();
+  assertEnvelope('single', 'Occurrence', orphan);
+  assert.equal(orphan.data.acceptedTaxon, null);
+
+  for (const url of ['/api/v1/occurrences', `/api/v1/occurrences/${OCC}`]) {
+    const res = await get(instance, `${url}?include=identification.taxon.containingTaxa`);
+    assert.equal(res.statusCode, 400, url);
+    assert.equal(
+      res.json().error.message,
+      '`include` has an unknown name `identification.taxon.containingTaxa`; this route accepts: ' +
+        INCLUDES.map((n) => `\`${n}\``).join(', '),
+    );
+  }
+});
+
+test('occurrence CSV includes: the collection and the references expand, the chain is a 400', async (t) => {
+  const instance = app(t);
+  const res = await get(instance, `/api/v1/occurrences?ids=${OCC}&include=collection,identification.reference`, {
+    accept: 'text/csv',
+  });
+  assert.equal(res.statusCode, 200);
+  const { header, records: [row] } = readCsv(res.body);
+  for (const column of [
+    'collection.permid', 'collection.name', 'collection.location.scale', 'collection.primaryReference.permid',
+    'collection.primaryReference.title', 'collection.additionalReferences.permid', 'collection.occurrences.count',
+    'identification.reference.permid', 'identification.reference.title', 'identification.reference.authors.familyName',
+    'reference.permid', 'reference.title',
+  ]) assert.ok(header.includes(column), column);
+  assert.equal(header.some((n) => n.endsWith('href')), false);
+  assert.equal(header.includes('reference.authors.familyName'), false, 'the root reference is not expanded');
+  assert.equal(row['collection.occurrences.count'], '2');
+  assert.equal(row['collection.additionalReferences.permid'], 'REF-1-00|REF-2-00');
+  assert.equal(row['identification.reference.authors.familyName'], 'Lee');
+
+  const chain = await get(instance, '/api/v1/occurrences?include=acceptedTaxon.containingTaxa', { accept: 'text/csv' });
+  assert.equal(chain.statusCode, 400);
+  assert.match(chain.json().error.message, /`include=acceptedTaxon\.containingTaxa` is not available as text\/csv/);
 });

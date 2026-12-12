@@ -1,42 +1,19 @@
 import { registerCrudRoutes } from '../../../../lib/crud-routes.js';
-import { repositoryForResource } from '../../../../lib/repository.js';
 import { descriptorFor } from '../../../../lib/resource-tables.js';
-import { withLinkIncludes } from '../../../../lib/link-includes.js';
-import { groupBase, hydrateSourceLinks } from '../../../../lib/link-hydration.js';
-import { countOccurrencesByCollection } from '../../../../lib/occurrence-repository.js';
+import { targetRead } from '../../../../lib/target-reads.js';
 
 /**
- * Every collection carries `occurrences: { count, href }`, its reverse relation
- * to the occurrences that cite it (openspec/changes/collection-occurrences-link/design.md):
- * the count is read here, one query per read (D5), and the `href` is added by
- * `hydrate` (D3). Neither is stored or part of the payload source; the CSV gets
- * the count through `exportSource` (D6).
+ * The collections read is the shared target read (lib/target-reads.js), so a
+ * collection an occurrence's `include=collection` fills is exactly what this
+ * route serves. It fills `include=primaryReference` (the single read's default)
+ * and `include=additionalReferences` from the references read, and gives every
+ * collection `occurrences: { count, href }`, its reverse relation to the
+ * occurrences that cite it (openspec/changes/collection-occurrences-link/design.md).
+ * With no database the repository is undefined, and reads are stubs.
  */
 export default async function collections(fastify) {
   const descriptor = descriptorFor('collections');
-  // `include=primaryReference` (the single read's default) and
-  // `include=additionalReferences` fill reference stubs from the references
-  // route's own repository. With no database both are undefined, and the stubs
-  // stay unfilled.
-  const repository = withOccurrenceCounts(
-    withLinkIncludes(repositoryForResource(fastify, 'collections'), {
-      source: descriptor.source,
-      includes: descriptor.includes,
-      targets: { references: repositoryForResource(fastify, 'references') },
-    }),
-    fastify.hasDecorator('pg') ? fastify.pg : undefined,
-  );
-
-  // The `href` follows the count, so `occurrences` is `{ count, href }`, after
-  // every source field (the wrapper set it last).
-  const occurrencesUrl = `${fastify.publicBaseUrl}${groupBase(fastify.prefix, 'occurrences')}?collection=`;
-  const hydrate = (record) => {
-    hydrateSourceLinks(record, descriptor.source, fastify.prefix, fastify.publicBaseUrl);
-    if (record?.permid) {
-      record.occurrences = { ...record.occurrences, href: occurrencesUrl + encodeURIComponent(record.permid) };
-    }
-    return record;
-  };
+  const { repository, hydrate } = targetRead(fastify, 'collections');
 
   registerCrudRoutes(fastify, {
     type: 'collection',
@@ -62,30 +39,4 @@ export default async function collections(fastify) {
       occurrences: { count: 0 },
     }),
   });
-}
-
-/**
- * Set `record.occurrences = { count }` on every record a read returns, from one
- * count query per read (a `readHeads` page, `ids` set or CSV batch; a `readHead`).
- * A collection no occurrence cites counts 0. With no database there is no
- * repository to wrap.
- */
-function withOccurrenceCounts(repository, pg) {
-  if (!repository) return repository;
-  async function attach(records) {
-    const counts = await countOccurrencesByCollection(pg, records.map((record) => record.permid));
-    for (const record of records) record.occurrences = { count: counts.get(record.permid) ?? 0 };
-  }
-  return {
-    async readHeads(criteria) {
-      const page = await repository.readHeads(criteria);
-      await attach(page.records);
-      return page;
-    },
-    async readHead(permid, opts) {
-      const record = await repository.readHead(permid, opts);
-      if (record) await attach([record]);
-      return record;
-    },
-  };
 }

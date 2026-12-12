@@ -7,6 +7,8 @@ import { authoritySource } from '../../payloadSchemas/authority.schema.js';
 import { referenceSource } from '../../payloadSchemas/reference.schema.js';
 import { collectionSource } from '../../payloadSchemas/collection.schema.js';
 import { linkIncludes } from '../src/lib/link-includes.js';
+import { link } from '../../payloadSchemas/lib/links.js';
+import { occurrenceSource } from '../../payloadSchemas/occurrence.schema.js';
 
 /**
  * The link-include wrapper (lib/link-includes.js) with fake repositories: a link
@@ -32,7 +34,7 @@ function fakes(records, known, { source = authoritySource, includes = INCLUDES }
       return { records: criteria.ids.filter((id) => known.has(id)).map((id) => full(id.slice(4))), hasMore: false };
     },
   };
-  const repository = withLinkIncludes(base, { source, includes, targets: { references } });
+  const repository = withLinkIncludes(base, { source, includes, targets: { references: { repository: references } } });
   return { repository, reads };
 }
 
@@ -111,7 +113,11 @@ test('CSV expansions and the filled targets come from the declarations', () => {
     expand: { reference: referenceSource },
   });
   assert.deepEqual(linkExpansions(authoritySource, INCLUDES, undefined), { names: [], expand: {} });
-  assert.deepEqual([...filledLinkTargets()], ['references']);
+  assert.deepEqual(filledLinkTargets(), new Map([
+    ['references', 'record'],
+    ['collections', 'record'],
+    ['taxa', new Set(['containingTaxa'])],
+  ]));
 });
 
 // Collections: a single link and an array of links into the same target
@@ -127,8 +133,8 @@ const collection = (n, primary, additional) => ({
 test('linkIncludes says which link includes are arrays of links', () => {
   const found = linkIncludes(collectionSource, COLLECTIONS.includes);
   assert.deepEqual(Object.fromEntries(found), {
-    primaryReference: { field: 'primaryReference', target: 'references', many: false },
-    additionalReferences: { field: 'additionalReferences', target: 'references', many: true },
+    primaryReference: { path: ['primaryReference'], target: 'references', many: false },
+    additionalReferences: { path: ['additionalReferences'], target: 'references', many: true },
   });
   assert.equal(linkIncludes(authoritySource, INCLUDES).get('reference').many, false);
 });
@@ -199,4 +205,147 @@ test('a collection CSV expands both reference fields', () => {
       expand: { additionalReferences: referenceSource, primaryReference: referenceSource },
     },
   );
+});
+
+// Dotted paths and target includes (occurrence-includes, design D1, D3, D5).
+
+const OCCURRENCES = descriptorFor('occurrences');
+
+/** A target read that records its criteria and marks each record it hydrates. */
+function targetRead(records) {
+  const reads = [];
+  return {
+    reads,
+    read: {
+      repository: {
+        readHeads: async (criteria) => {
+          reads.push(criteria);
+          return { records: structuredClone(records.filter((r) => criteria.ids.includes(r.permid))), hasMore: false };
+        },
+      },
+      hydrate: (record) => ({ ...record, hydrated: [...(record.hydrated ?? []), 'once'] }),
+    },
+  };
+}
+
+const occurrence = (n, { embedded = true, accepted = { permid: 'TXN-1', name: 'T' } } = {}) => ({
+  permid: `OCC-${n}`,
+  collection: { permid: 'COL-1', name: 'C' },
+  reference: stub(1),
+  identification: embedded ? { permid: `OCC-${n}`, name: 'N', taxon: null, reference: stub(2) } : null,
+  acceptedTaxon: accepted,
+});
+
+function occurrenceFakes(records) {
+  const references = targetRead([full(1), full(2)]);
+  const taxa = targetRead([
+    { permid: 'TXN-1', name: 'T', rank: 'genus', containingTaxa: { permid: 'TXN-0', name: 'R', containingTaxa: null } },
+  ]);
+  const collections = targetRead([{ permid: 'COL-1', name: 'C', occurrences: { count: 3 } }]);
+  const base = {
+    readHeads: async () => ({ records: structuredClone(records), hasMore: false }),
+    readHead: async (permid) => structuredClone(records.find((r) => r.permid === permid) ?? null),
+  };
+  const repository = withLinkIncludes(base, {
+    source: OCCURRENCES.source,
+    includes: OCCURRENCES.includes,
+    targets: { references: references.read, taxa: taxa.read, collections: collections.read },
+  });
+  return { repository, references, taxa, collections };
+}
+
+test('a dotted path fills the link inside the embedded object, and skips a null one', async () => {
+  const records = [occurrence(1), occurrence(2, { embedded: false })];
+  const { repository } = occurrenceFakes(records);
+
+  const { records: got } = await repository.readHeads({ includes: new Set(['identification.reference']) });
+  assert.deepEqual(got[0].identification.reference, { ...full(2), hydrated: ['once'] });
+  assert.deepEqual(got[0].reference, stub(1), 'the root reference is not filled');
+  assert.equal(got[1].identification, null, 'a null embedded object stays null');
+});
+
+test('a target include keeps the stub and adds only its field, read with that include and hydrated', async () => {
+  const records = [occurrence(1), occurrence(2), occurrence(3, { accepted: null })];
+  const { repository, taxa } = occurrenceFakes(records);
+  // The hydrate marks the record it is given; the mark must not reach the stub.
+  taxa.read.hydrate = (record) => {
+    record.rank = 'hydrated';
+    record.containingTaxa.href = 'H';
+    return record;
+  };
+
+  const { records: got } = await repository.readHeads({ includes: new Set(['acceptedTaxon.containingTaxa']) });
+  assert.equal(taxa.reads.length, 1);
+  assert.deepEqual(taxa.reads[0].ids, ['TXN-1']);
+  assert.deepEqual([...taxa.reads[0].includes], ['containingTaxa']);
+  assert.deepEqual(got[0].acceptedTaxon, {
+    permid: 'TXN-1', name: 'T', containingTaxa: { permid: 'TXN-0', name: 'R', containingTaxa: null, href: 'H' },
+  });
+  assert.deepEqual(Object.keys(got[0].acceptedTaxon), ['permid', 'name', 'containingTaxa'], 'the stub, then the field');
+  assert.notEqual(got[0].acceptedTaxon, got[1].acceptedTaxon, 'each record gets its own stub');
+  assert.equal(got[2].acceptedTaxon, null);
+});
+
+test('a target include into a permid the target does not return keeps the bare stub', async () => {
+  const { repository } = occurrenceFakes([occurrence(1, { accepted: { permid: 'TXN-9', name: 'Gone' } })]);
+  const { records: [got] } = await repository.readHeads({ includes: new Set(['acceptedTaxon.containingTaxa']) });
+  assert.deepEqual(got.acceptedTaxon, { permid: 'TXN-9', name: 'Gone' });
+});
+
+test('two includes into one target with one include set share a read', async () => {
+  const { repository, references, collections } = occurrenceFakes([occurrence(1)]);
+
+  const { records: [got] } = await repository.readHeads({ includes: new Set(['reference', 'identification.reference']) });
+  assert.equal(references.reads.length, 1);
+  assert.deepEqual(references.reads[0].ids.toSorted(), ['REF-1', 'REF-2']);
+  assert.deepEqual([...references.reads[0].includes], []);
+  assert.equal(got.reference.publicationType, 'other');
+  assert.equal(got.identification.reference.publicationType, 'other');
+  assert.equal(collections.reads.length, 0, 'an include not asked for reads nothing');
+});
+
+test('includes into one target with and without a target include read it once each', async () => {
+  const source = {
+    title: 'Synthetic',
+    properties: { a: link({ target: 'taxa', label: 'name' }), b: link({ target: 'taxa', label: 'name' }) },
+  };
+  const includes = {
+    a: { link: 'a' },
+    'b.containingTaxa': { link: 'b', targetInclude: 'containingTaxa' },
+  };
+  const taxa = targetRead([{ permid: 'TXN-1', name: 'T' }]);
+  const base = { readHeads: async () => ({ records: [{ a: { permid: 'TXN-1' }, b: { permid: 'TXN-1' } }], hasMore: false }) };
+  const repository = withLinkIncludes(base, { source, includes, targets: { taxa: taxa.read } });
+
+  await repository.readHeads({ includes: new Set(['a', 'b.containingTaxa']) });
+  assert.deepEqual(taxa.reads.map((r) => [...r.includes]), [[], ['containingTaxa']]);
+});
+
+test('declaration checks: an unknown target include, a name that is not the path, a path through a non-object', () => {
+  const declare = (includes) => linkIncludes(occurrenceSource, includes);
+  assert.throws(
+    () => declare({ 'acceptedTaxon.synonyms': { link: 'acceptedTaxon', targetInclude: 'synonyms' } }),
+    /'synonyms', which 'taxa' does not declare/,
+  );
+  assert.throws(() => declare({ taxon: { link: 'acceptedTaxon', targetInclude: 'containingTaxa' } }), /must be named so/);
+  assert.throws(() => declare({ winner: { link: 'identification.reference' } }), /must be named so/);
+  assert.throws(() => declare({ 'collection.name': { link: 'collection.name' } }), /walks through 'collection'/);
+  assert.throws(() => declare({ 'abundance.value': { link: 'abundance.value' } }), /not a link/);
+  assert.deepEqual(declare(OCCURRENCES.includes).get('identification.reference'), {
+    path: ['identification', 'reference'], target: 'references', many: false,
+  });
+  assert.deepEqual(declare(OCCURRENCES.includes).get('acceptedTaxon.containingTaxa'), {
+    path: ['acceptedTaxon'], target: 'taxa', many: false, targetInclude: 'containingTaxa',
+  });
+});
+
+test('an occurrence CSV expands into each target\'s CSV source, keyed by the link\'s path', () => {
+  const { names, expand } = linkExpansions(
+    occurrenceSource, OCCURRENCES.includes, new Set(['identification.reference', 'collection', 'acceptedTaxon.containingTaxa']),
+  );
+  assert.deepEqual(names, ['collection', 'identification.reference']);
+  assert.deepEqual(expand, {
+    collection: descriptorFor('collections').exportSource,
+    'identification.reference': referenceSource,
+  });
 });

@@ -52,3 +52,42 @@ record is `occurrences: { count, href }`:
 A collection with no occurrences has `count: 0`, and its `href` returns an empty first page. The
 collections CSV has the count as its last column, `occurrences.count`, and no column for the
 `href`.
+
+## Including related records
+
+By default an occurrence's links are short: `{ permid, <label>, href }`. `include` replaces them
+with the linked records, on the list (and `ids`, and CSV) and on the single read alike. Nothing is
+included by default. Name several with commas: `include=collection,reference`.
+
+| Name | Fills | With |
+|---|---|---|
+| `collection` | `collection` | the collection's record |
+| `reference` | `reference` | the reference the occurrence was first recorded from |
+| `identification.reference` | `identification.reference` | the reference its current name was published in |
+| `acceptedTaxon.containingTaxa` | `acceptedTaxon` | its `containingTaxa` chain, added to the link |
+
+A name is the path to what it adds, and adds exactly the field its last step names. A step through
+an object in the occurrence walks into it (`identification.` reaches the `reference` inside
+`identification`). A name that ends at a link fills the link with the linked record. A name that
+continues past a link names an include of the linked resource, and adds only that field to the link:
+with `acceptedTaxon.containingTaxa`, `acceptedTaxon` stays `{ permid, name, href }` and gains
+`containingTaxa`, the taxa's own include. It does not gain the taxon's `rank` or `authority`.
+
+A filled link is the linked resource's own list item, plus its `href`: `collection` is exactly what
+`GET /api/v1/collections?ids=<permid>` returns for it, including `occurrences: { count, href }`.
+Filling is one level deep: a filled collection's `primaryReference` is still a link, not the record
+its own single read would include. An added chain is exactly the `containingTaxa` of
+`GET /api/v1/taxa?ids=<permid>&include=containingTaxa`, every entry with its `href`.
+
+There is no include for the identified taxon's chain. `identification.taxon` and `acceptedTaxon` are
+names of the same taxon concept, and every name of a concept has the concept's classification, so
+the chain of `acceptedTaxon` is the identified name's too. `acceptedTaxon` is `null`, and stays
+`null`, when the name did not resolve to a taxon.
+
+Sizes: on a page of 1,000 occurrences, `include=collection` reads up to about 650 collections, and
+`acceptedTaxon.containingTaxa` repeats a whole chain per occurrence; all four together can make a
+page 5 to 7.5 MB of JSON. Ask only for what you need.
+
+In CSV, `collection`, `reference` and `identification.reference` expand into the linked resource's
+columns under the field's path (see `csv-output.md`). `acceptedTaxon.containingTaxa` is a nested
+chain with no column form, so it is a 400 in CSV.
