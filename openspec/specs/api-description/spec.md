@@ -118,6 +118,14 @@ whole result.
 - **AND** only the single reads' descriptions say `primaryReference` is in their default include
   set
 
+#### Scenario: Occurrences document their includes
+
+- **WHEN** the document's `GET /api/v1/occurrences` and `GET /api/v1/occurrences/{permid}`
+  operations are read
+- **THEN** each lists `include` with the item enum `collection`, `reference`,
+  `identification.reference`, `acceptedTaxon.containingTaxa`
+- **AND** neither description names a default include set
+
 #### Scenario: A CSV list documents both formats
 
 - **WHEN** the document's `GET /api/v1/collections` operation is read
@@ -182,11 +190,14 @@ transformed for publication:
   (`ReferenceLink`, `AuthorityLink`, `TaxonLink`), keeping `null` where `out` allows it; the
   component SHALL describe the link's fields and name its target's URL pattern. Two link
   declarations naming the same target with different labels SHALL make generation fail. When an
-  include fills links into a target (`reference` on authorities fills `ReferenceLink`), that
-  target's link component SHALL also carry every property of the target's published component as
-  optional, with its `required` list unchanged, so that one component describes the link with and
-  without the include; its description SHALL say the extra fields appear only when the link is
-  included. A link component for a target no include fills SHALL carry only the link's fields;
+  include fills links into a target (`reference` on authorities fills `ReferenceLink`, `collection` on
+  occurrences fills `CollectionLink`), that target's link component SHALL also carry every property
+  of the target's published component as optional, with its `required` list unchanged, so that one
+  component describes the link with and without the include; its description SHALL say the extra
+  fields appear only when the link is included. When an include only adds a target include's field
+  to links into a target (`acceptedTaxon.containingTaxa` adds `containingTaxa` to `TaxonLink`), the
+  link component SHALL carry that field alone as optional, and its description SHALL say how it is
+  added. A link component for a target no include fills or adds to SHALL carry only the link's fields;
 - the schema tree's nodes (`Character`, `State`) and the taxon containing chain
   (`ContainingTaxon`) SHALL be named, recursive components;
 - no `x-` keyword SHALL remain in the document.
@@ -216,6 +227,14 @@ Descriptions SHALL NOT name tables or columns.
 - **THEN** it has `permid`, `title`, `publicationType`, `authors`, `publicationYear`, `doi` and
   `legacyIDs` among its properties
 - **AND** its `required` list is the same as without the include
+
+#### Scenario: A collection link carries its target's fields; a taxon link only the added chain
+
+- **WHEN** the published `CollectionLink` and `TaxonLink` components are read
+- **THEN** `CollectionLink` has `permid`, `name`, `href`, `location`, `primaryReference` and
+  `occurrences` among its properties
+- **AND** `TaxonLink`'s properties are exactly `permid`, `name`, `href` and `containingTaxa`
+- **AND** each `required` list is the same as without the includes
 
 #### Scenario: A link no include fills is unchanged
 

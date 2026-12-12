@@ -130,12 +130,12 @@ Fields SHALL be flattened as follows:
 
 - A nested object SHALL produce one column per property, named by its dotted path.
 - A link SHALL produce `<field>.permid` and `<field>.<label>`, and no `href`.
-- A link whose include is in the request's include set SHALL instead produce one column for each column of its target's `out` variant, flattened by these same rules and named under `<field>.`, in the target's schema order, with no `href`. Arrays inside it SHALL start at the outermost separator.
+- A link whose include is in the request's include set SHALL instead produce one column for each column of its target's own CSV (its `out` variant, plus any column the target's CSV adds, such as a collection's `occurrences.count`), flattened by these same rules and named under the link's dotted path, in the target's column order, with no `href`. Arrays inside it SHALL start at the outermost separator. A link inside an embedded object expands the same way (`identification.reference.title`).
 - An array of scalars SHALL produce one column, its elements joined with `|`.
 - An array of objects SHALL produce one column per property, named by dotted path, with elements in array order joined with `|`. An element lacking the property SHALL still occupy its position.
 - An array within an array of objects SHALL have its elements joined with `;`, and the groups joined with `|`.
 - An array of links SHALL produce `<field>.permid` only.
-- An array of links whose include is in the request's include set SHALL instead produce one column for each column of its target's `out` variant, named under `<field>.`, in the target's schema order, with no `href`, flattened as an array of objects: elements in array order joined with `|`, and arrays inside each element joined with `;`.
+- An array of links whose include is in the request's include set SHALL instead produce one column for each column of its target's own CSV, named under `<field>.`, in the target's schema order, with no `href`, flattened as an array of objects: elements in array order joined with `|`, and arrays inside each element joined with `;`.
 
 A null, an absent property and an empty array SHALL each be an empty cell. Within any multi-valued column, each element's `\`, `|` and `;` SHALL be preceded by `\`.
 
@@ -203,6 +203,18 @@ A null, an absent property and an empty array SHALL each be an empty cell. Withi
 - **AND** `additionalReferences.permid` is R1's and R2's permids joined with `|`
 - **AND** `additionalReferences.authors.familyName` is `Smith;Jones|Lee`
 - **AND** the header has no `additionalReferences.href`
+
+#### Scenario: An included collection
+
+- **WHEN** occurrences are returned as CSV with `include=collection`
+- **THEN** the header has the collections CSV's columns under `collection.`, in its order, including `collection.name`, `collection.location.coordinates.latitude`, `collection.primaryReference.permid`, `collection.additionalReferences.permid` and `collection.occurrences.count`
+- **AND** the header has no `collection.href` and no `collection.occurrences.href`
+
+#### Scenario: An included link inside an embedded object
+
+- **WHEN** occurrences are returned as CSV with `include=identification.reference`
+- **THEN** the header has the reference's columns under `identification.reference.`, in the reference source's order
+- **AND** `reference.permid` and `reference.title` are unchanged
 
 ### Requirement: CSV text encoding
 
@@ -300,7 +312,7 @@ A `HEAD` request selecting CSV SHALL respond with the same status and headers as
 
 ### Requirement: Only includes that flatten are available in CSV
 
-Each include SHALL state whether its content fits the column model. A CSV list request whose include set holds an include that does not SHALL be rejected with HTTP 400 in the standard error shape, naming `include` and that name, before any record is read. An include that does fit SHALL be applied, and its columns SHALL follow "Complex fields are flattened by rule". `reference` on authorities, and `primaryReference` and `additionalReferences` on collections, fit. `containingTaxa` on taxa does not, because the chain is a recursive object, not an array.
+Each include SHALL state whether its content fits the column model. A CSV list request whose include set holds an include that does not SHALL be rejected with HTTP 400 in the standard error shape, naming `include` and that name, before any record is read. An include that does fit SHALL be applied, and its columns SHALL follow "Complex fields are flattened by rule". `reference` on authorities; `primaryReference` and `additionalReferences` on collections; and `collection`, `reference` and `identification.reference` on occurrences, fit. `containingTaxa` on taxa and `acceptedTaxon.containingTaxa` on occurrences do not, because the chain is a recursive object, not an array.
 
 #### Scenario: Containing taxa
 
@@ -321,4 +333,14 @@ Each include SHALL state whether its content fits the column model. A CSV list r
 
 - **WHEN** a client sends `GET /api/v1/collections?include=primaryReference,additionalReferences&limit=5` with `Accept: text/csv`
 - **THEN** the system responds with HTTP 200 and a CSV whose header has the reference's columns under `primaryReference.` and under `additionalReferences.`
+
+#### Scenario: Occurrence links
+
+- **WHEN** a client sends `GET /api/v1/occurrences?include=collection,reference,identification.reference&limit=5` with `Accept: text/csv`
+- **THEN** the system responds with HTTP 200 and a CSV whose header has the collection's columns under `collection.` and the reference's columns under `reference.` and under `identification.reference.`
+
+#### Scenario: The accepted taxon's chain
+
+- **WHEN** a client sends `GET /api/v1/occurrences?include=acceptedTaxon.containingTaxa` with `Accept: text/csv`
+- **THEN** the system responds with HTTP 400 naming `include=acceptedTaxon.containingTaxa`
 

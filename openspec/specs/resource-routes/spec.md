@@ -808,8 +808,13 @@ with HTTP 400. `occurrences` declares `collection`, `taxon` and `withinTaxon`
 
 A read route that declares include names SHALL accept them through one `include` parameter. Each
 include name SHALL be the name of the field it adds to its records or fills in: a link include is
-named after its link's field, and an include that adds a field is named after that field. A route
-need not declare any. A route that declares any SHALL accept an `include` query parameter whose value is a
+named after its link's field, and an include that adds a field is named after that field. A dotted
+name is a path, read step by step: a step naming an object embedded in the record walks into it
+(`identification.reference` fills the `reference` link inside `identification`); a name that ends
+at a link fills that link with its target's record; and a name that continues past a link names an
+include of the target, and adds only that include's field to the link, which otherwise stays a stub
+(`acceptedTaxon.containingTaxa` adds `containingTaxa` to the `acceptedTaxon` stub). A name thus adds
+exactly the field its last step names. A route need not declare any. A route that declares any SHALL accept an `include` query parameter whose value is a
 comma-separated list of those names. Surrounding whitespace on each name SHALL be ignored, and so
 SHALL empty entries and repeated names. `include` SHALL be accepted on the list and the multi-entity
 `ids` read alike, and on the single read when the route declares names for it.
@@ -843,6 +848,12 @@ default set.
 - **THEN** every list item carries a field named `containingTaxa`
 - **AND** for each include any route declares, the records it fills or extends carry a field of
   the include's name
+
+#### Scenario: A dotted name is a path to what it fills
+
+- **WHEN** a client sends `GET /api/v1/occurrences?include=identification.reference,acceptedTaxon.containingTaxa`
+- **THEN** each item's `identification.reference` is filled, and its top-level `reference` is a stub
+- **AND** each item's `acceptedTaxon` that is not `null` is its stub with `containingTaxa` added
 
 #### Scenario: Whitespace, empty entries and repeats are ignored
 
