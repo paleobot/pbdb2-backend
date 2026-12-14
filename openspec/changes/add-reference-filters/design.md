@@ -127,10 +127,49 @@ Link filters already reach the repository through `collectListFilters`, the quer
 the description, and CSV and the whole-result export read through `readHeads`. Declaring the filter
 is enough for those; the tests check each.
 
+## Verification (localhost, 2026-12-14)
+
+Through the running API, following every page (`time-ref.sh`: first page and slowest page):
+
+| List | Reference | Matches | limit=100 | limit=1000 |
+|---|---|---|---|---|
+| collections | REF-82981-52 (additional on 31,701) | 31,701 | 123 ms | 115–137 ms |
+| collections | REF-6294-82 (2nd most cited) | 3,097 | 45 ms | 73 ms |
+| collections | REF-43142-65 (most-cited primary) | 1,182 | 11 ms | — |
+| authorities | REF-6930-17 | 8,461 | 13 ms | 17 ms |
+| occurrences | REF-11407-16 | 11,220 | 48 ms | 61 ms |
+
+For comparison, a bare `collections` page takes 7–14 ms (limit 100) and 62–80 ms (limit 1,000).
+
+One reference misses the ~100 ms target: REF-82981-52, the only reference cited by more than
+5,000 collections (the next has 3,097; 7 of 67,481 have more than 1,000). Its SQL takes 74 ms, of
+which about 55 ms is 31,701 primary-key lookups to sort the matches by `permid_no`. A covering
+index or a different plan could shorten that, but it would be built for one reference, so it is
+left as it is. A whole-result CSV export for it takes 3.5–3.7 s (9.4 MB).
+
+Each count reached through the pages equals a direct SQL count: 31,701, 3,097 and 1,182
+collections, 8,461 authorities, 11,220 occurrences.
+
+### Aurora `pbdb2_migration_test` (2026-12-14)
+
+The three indexes were created in place in 3 s. The SQL of each worst first page (limit 100, so 101
+rows), `EXPLAIN ANALYZE`, localhost against Aurora:
+
+| Query | Localhost | Aurora |
+|---|---|---|
+| collections, REF-82981-52 | 60 ms | 89 ms |
+| collections, REF-6294-82 | 6 ms | 14 ms |
+| collections, REF-43142-65 | 2 ms | 6 ms |
+| authorities, REF-6930-17 | 3 ms | 12 ms |
+| occurrences, REF-11407-16 | 30 ms | 85 ms (3,994 ms cold) |
+
+Every plan is the same on both. Aurora is 1.5–4 times slower throughout. The first occurrences run
+read about 55,000 pages from storage; once they were cached it took 85 ms, twice.
+
 ## Risks / Trade-offs
 
 - [A very widely cited reference makes every page of its list sort the whole match set (31,701
-  collections: 69 ms a page, so about 2 s for a whole-result CSV export in 1,000-row batches)] →
+  collections: 115–137 ms a page, 3.5–3.7 s for a whole-result CSV export; see "Verification")] →
   acceptable; measured, not guessed. A keyset-friendly form can come if a reference ever reaches
   hundreds of thousands.
 - [The planner may choose a worse plan on Aurora than on localhost] → time the worst references on

@@ -302,3 +302,42 @@ test('regression: bare list and ids-only multi-get still behave through the unif
   assert.equal(subset.meta.requested, 2);
   assert.deepEqual(subset.meta.missing, ['ghost']);
 });
+
+// ---------- add-reference-filters: `reference` on four lists ----------
+
+const REFERENCE_LISTS = ['occurrences', 'collections', 'schemas', 'authorities'];
+
+test('reference: a wrong prefix, not a permid, empty or repeated are 400s naming it, on all four lists', async (t) => {
+  const pg = { query: async () => ({ rows: [] }) };
+  const app = build({ pg });
+  t.after(() => app.close());
+  const cases = [
+    ['reference=COL-1-00', /`reference` must be a REF permid/],
+    ['reference=123', /`reference` must be a REF permid/],
+    ['reference=', /`reference` must have a value/],
+    ['reference=REF-1-00&reference=REF-2-00', /`reference` must be sent once/],
+  ];
+  for (const list of REFERENCE_LISTS) {
+    for (const [query, message] of cases) {
+      const res = await app.inject({ method: 'GET', url: `/api/v1/${list}?${query}` });
+      assert.equal(res.statusCode, 400, `${list}?${query}`);
+      assert.match(res.json().error.message, message, `${list}?${query}`);
+    }
+  }
+});
+
+test('reference reaches each list\'s read as one bound permid', async (t) => {
+  const calls = [];
+  const pg = { query: async (text, values) => (calls.push({ text, values }), { rows: [] }) };
+  const app = build({ pg });
+  t.after(() => app.close());
+  for (const list of REFERENCE_LISTS) {
+    calls.length = 0;
+    const res = await app.inject({ method: 'GET', url: `/api/v1/${list}?reference=REF-7-00` });
+    assert.equal(res.statusCode, 200, list);
+    assert.deepEqual(res.json().data, [], list);
+    const read = calls.find((c) => c.values?.includes('REF-7-00'));
+    assert.ok(read, `${list}: the permid is bound`);
+    assert.match(read.text, /FROM refs WHERE permid = \$\d+ AND succeeded_by_id IS NULL/, list);
+  }
+});

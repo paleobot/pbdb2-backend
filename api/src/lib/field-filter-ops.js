@@ -16,10 +16,13 @@
  * JSONB key from the trusted descriptor) and `bind`, which pushes a value as a
  * query parameter and returns its `$n`; request values are only ever bound.
  *
- * LINK filters (`linkPermid`, `taxonExact`, `taxonSubtree`) match a column
- * holding a foreign key, not a payload field. Each takes one permid of the
- * declared `prefix`, enforced by its schema; they have no `predicate` here,
- * because the resource's own repository translates them (occurrence-repository.js).
+ * LINK filters (`linkPermid`, `taxonExact`, `taxonSubtree`, `citesReference`) match
+ * columns holding foreign keys, not a payload field. Each takes one permid of the
+ * declared `prefix`, enforced by its schema. The first three have no `predicate`
+ * here, because the resource's own repository translates them
+ * (occurrence-repository.js); `citesReference` has one for the generic repository,
+ * which also passes `table`, `ident`, `def` (the declaration) and `childFk` (child
+ * table → its parent-key column), and the occurrence repository translates its own.
  *
  * See openspec/changes/add-reference-shared-filters/design.md, D1–D6,
  * openspec/changes/add-reference-type-filters/design.md, D3 (`foldedEq`), and
@@ -190,6 +193,33 @@ export const FIELD_FILTER_OPS = {
       `A ${prefix} permid. Only items identified as exactly this taxon name, as stored: not its ` +
       'synonyms, and nothing within it (see `withinTaxon`).',
     parse: (value) => value,
+  },
+
+  // Rule A (add-reference-filters, D1): the reference may be in any of the record's
+  // reference fields; the declaration's `note` names them. The predicate serves the
+  // generic repository: `via` is the row's column, and each table in `children`
+  // (the descriptor's child tables, joined by their `fk`) holds a column of the same
+  // name. The occurrences repository translates its own `reference` filter.
+  citesReference: {
+    schema: permidSchema,
+    describe: (_jsonPath, { prefix }) =>
+      `A ${prefix} permid. Only items citing the reference with this permid. ` +
+      'A well-formed permid that names nothing matches nothing.',
+    parse: (value) => value,
+    predicate: ({ table, ident, bind, def, childFk }, permid) => {
+      // The reference's head row, removed or not: the version swing keeps every
+      // FK on the head.
+      const ref = `(SELECT id FROM refs WHERE permid = ${bind(permid)} AND succeeded_by_id IS NULL)`;
+      const via = ident(def.via);
+      if (!def.children?.length) return `${via} = ${ref}`;
+      // A UNION of index lookups, not `OR EXISTS`: 69 ms against 118 ms for a
+      // reference cited by 31,701 collections (design.md, D3).
+      const lookups = [
+        `SELECT id FROM ${table} WHERE ${via} = ${ref}`,
+        ...def.children.map((child) => `SELECT ${ident(childFk[child])} FROM ${ident(child)} WHERE ${via} = ${ref}`),
+      ];
+      return `id IN (${lookups.join(' UNION ')})`;
+    },
   },
 
   taxonSubtree: {

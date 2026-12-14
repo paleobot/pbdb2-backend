@@ -28,6 +28,11 @@ reidentify it. The occurrence's permid is its first identification's permid.
 They are the same unless a reidentification wins (about 32,000 occurrences). To cite where a
 fossil was described, use `reference`; to cite its current name, `identification.reference`.
 
+`reference=<REF permid>` finds the occurrences that cite a reference in **either** field: recorded
+in it, or currently named from it. A reference cited only by an identification that no longer wins
+is not shown in the record, so it does not match. The same filter on collections and schemas
+matches the primary and every additional reference, and on authorities their reference.
+
 ## Two taxa, and two taxon filters
 
 | Field | Meaning |
@@ -40,6 +45,7 @@ fossil was described, use `reference`; to cite its current name, `identification
 | `taxon=<TXN permid>` | occurrences identified as **exactly** that name. Not its synonyms, and nothing within it: `taxon=<a genus>` does not find occurrences identified to species |
 | `withinTaxon=<TXN permid>` | occurrences identified as anything **in the subtree** of that taxon's accepted concept: the concept, every taxon within it at any depth, and every synonym or spelling of each. A junior synonym's permid gives its senior's whole subtree |
 | `collection=<COL permid>` | the occurrences of one collection |
+| `reference=<REF permid>` | the occurrences whose `reference` or `identification.reference` is that reference (see above) |
 
 Filters combine (AND), and combine with `ids` and paging. A value that is not a permid of the
 filter's prefix is a 400; a well-formed permid that names nothing gives an empty list.

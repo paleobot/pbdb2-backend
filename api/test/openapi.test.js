@@ -220,6 +220,27 @@ test('each shared-field filter on references documents its match rule', () => {
   assert.match(params.publicationType.description, /equals this value/);
 });
 
+test('the four lists document reference, each naming the fields it matches', () => {
+  const fields = {
+    occurrences: /`reference`.*`identification\.reference`/s,
+    collections: /`primaryReference` and every item of `additionalReferences`/,
+    schemas: /`primaryReference` and every item of `additionalReferences`/,
+    authorities: /It matches `reference`\.$/,
+  };
+  for (const [list, matches] of Object.entries(fields)) {
+    const params = Object.fromEntries(doc.paths[`/api/v1/${list}`].get.parameters.map((p) => [p.name, p]));
+    assert.ok(params.reference, list);
+    assert.equal(params.reference.in, 'query', list);
+    assert.equal(params.reference.schema.pattern, '^REF-\\d+-\\d{2}$', list);
+    assert.match(params.reference.description, /^A REF permid\. Only items citing the reference with this permid\./, list);
+    assert.match(params.reference.description, matches, list);
+  }
+  for (const list of ['references', 'taxa']) {
+    const names = doc.paths[`/api/v1/${list}`].get.parameters.map((p) => p.name);
+    assert.equal(names.includes('reference'), false, list);
+  }
+});
+
 test('each type-specific filter on references names the types that allow its field', () => {
   const params = Object.fromEntries(doc.paths['/api/v1/references'].get.parameters.map((p) => [p.name, p]));
   assert.match(params.journalTitle.description, /whole `journalTitle` equals this value/);

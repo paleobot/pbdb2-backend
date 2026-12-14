@@ -241,8 +241,19 @@ export function makeReadRepository({ pg, table, jsonbColumn, filters = {}, sourc
   if (!source) {
     throw new Error(`Resource table '${table}' has no payload source; the generic repository reads only through one`);
   }
-  // An unknown match kind is a descriptor mistake: fail here, not on a request.
-  for (const def of Object.values(filters)) filterOp(def.op);
+  // An unknown match kind, or a filter naming a child table the descriptor does not
+  // list, is a descriptor mistake: fail here, not on a request.
+  const childFk = Object.fromEntries(children.map(({ table: child, fk }) => [child, fk]));
+  for (const [param, def] of Object.entries(filters)) {
+    filterOp(def.op);
+    for (const child of def.children ?? []) {
+      if (!(child in childFk)) {
+        throw new Error(
+          `Filter '${param}' on '${table}' names child table '${child}', which the descriptor does not list`,
+        );
+      }
+    }
+  }
   const from = ident(table);
   const payload = ident(jsonbColumn);
   // Each storage column is selected in the form its codec's merge expects
@@ -279,7 +290,8 @@ export function makeReadRepository({ pg, table, jsonbColumn, filters = {}, sourc
      *   - `HEAD_FILTER` — always
      *   - `ids`    → `permid = ANY($n)`               (the multi-entity read)
      *   - `fields` → one predicate per sent filter, from its match kind
-     *                (field-filter-ops.js), e.g. `payload->>'<jsonPath>' = $n`
+     *                (field-filter-ops.js), e.g. `payload->>'<jsonPath>' = $n`;
+     *                a link filter (`citesReference`) matches columns instead
      *   - `page`   → `permid_no > $n` / `permid_no < $n` (the keyset cursor)
      * Filter *values* are bound as parameters; only declared filters translate
      * (others are ignored). A bare call is the first page of every head.
@@ -319,7 +331,18 @@ export function makeReadRepository({ pg, table, jsonbColumn, filters = {}, sourc
         for (const [param, value] of Object.entries(fields)) {
           const def = filters[param];
           if (!def) continue; // defensive: only declared filters reach SQL
-          predicates.push(filterOp(def.op).predicate({ payload, key: literal(def.jsonPath), bind }, value));
+          predicates.push(filterOp(def.op).predicate(
+            {
+              payload,
+              key: def.jsonPath === undefined ? undefined : literal(def.jsonPath),
+              bind,
+              table: from,
+              ident,
+              def,
+              childFk,
+            },
+            value,
+          ));
         }
       }
 

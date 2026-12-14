@@ -164,14 +164,22 @@ docs/                   design notes (e.g. response-envelope rationale)
   `links` for SQL projection. Four includes, none by default: `collection`, `reference`,
   `identification.reference`, `acceptedTaxon.containingTaxa` (the identified taxon's chain is always
   the accepted one's, so it has no include). Client notes: `docs/occurrences.md`.
-- **Link filters** are descriptor `filters` whose kind matches a column, not a
-  payload field (`linkPermid`, `taxonExact`, `taxonSubtree` in
+- **Link filters** are descriptor `filters` whose kind matches columns, not a
+  payload field (`linkPermid`, `taxonExact`, `taxonSubtree`, `citesReference` in
   `lib/field-filter-ops.js`): one permid of a declared `prefix`, enforced by the
   querystring schema (wrong prefix or not a permid → 400; a well-formed permid
-  naming nothing → empty 200). They have no `predicate`: the resource's own
-  repository translates them. `occurrences` declares `collection`, `taxon`
-  (exact) and `withinTaxon` (subtree, synonyms resolved; the names are resolved
-  once per request and hidden from the planner behind an InitPlan).
+  naming nothing → empty 200). `occurrences` declares `collection`, `taxon`
+  (exact), `withinTaxon` (subtree, synonyms resolved; the names are resolved
+  once per request and hidden from the planner behind an InitPlan) and
+  `reference`; its repository translates all four. `reference` (`citesReference`)
+  matches any reference field the record shows (rule A): on occurrences the
+  root's or the current winner's, on `collections` and `schemas` the primary or
+  an additional one, on `authorities` the one. Only `citesReference` has a
+  `predicate`, which the generic repository calls with `table`, `ident`, `def`
+  and `childFk`: `via` is the row's column and each of `children` (checked at
+  build against the descriptor's `children`) a child table with a column of that
+  name, matched as `id IN (… UNION …)` against the reference's head row. Indexes
+  on `reference_id` back it (`db/02-core.sql`).
 - **Reads through a payload source:** a descriptor naming a `source` (from
   `payloadSchemas/`) is read with `merge()` and one codec-context query per
   page, plus one query per child table the descriptor lists in `children`

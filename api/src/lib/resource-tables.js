@@ -25,7 +25,7 @@
  * @typedef {object} FieldFilter
  * @property {string} [jsonPath]  JSONB key within the payload to match (e.g. 'publicationType');
  *   a field filter's
- * @property {'eq'|'doi'|'foldedEq'|'allWords'|'familyNames'|'firstFamilyName'|'yearRange'|'linkPermid'|'taxonExact'|'taxonSubtree'} op
+ * @property {'eq'|'doi'|'foldedEq'|'allWords'|'familyNames'|'firstFamilyName'|'yearRange'|'linkPermid'|'taxonExact'|'taxonSubtree'|'citesReference'} op
  *   the match kind (field-filter-ops.js): its parameter schema, value parsing and predicate.
  *   The last three are LINK filters: they match a column holding a foreign key rather than a
  *   payload field, take one permid of `prefix`, and are translated to SQL by the resource's
@@ -33,6 +33,9 @@
  * @property {string} [prefix]  a link filter's permid prefix (e.g. 'COL')
  * @property {string} [target]  a link filter's target route group, for its description
  * @property {string} [note]    appended to the kind's parameter description
+ * @property {string} [via]     a `citesReference` filter's column on the resource's row
+ * @property {string[]} [children]  a `citesReference` filter's child tables (from the
+ *   descriptor's `children`) whose column of the same name also counts
  *
  * @typedef {object} ResourceDescriptor
  * @property {string} table          backing table name
@@ -192,6 +195,22 @@ const REFERENCE_INCLUDES = {
   },
 };
 
+/**
+ * The `reference` filter of a resource with a primary reference and a child table of
+ * additional references (collections, schemas): rule A, either field matches
+ * (openspec/changes/add-reference-filters/design.md, D1–D3).
+ *
+ * @param {string} childTable
+ */
+const citesPrimaryOrAdditional = (childTable) => ({
+  op: 'citesReference',
+  prefix: 'REF',
+  target: 'references',
+  via: 'reference_id',
+  children: [childTable],
+  note: 'It matches `primaryReference` and every item of `additionalReferences`.',
+});
+
 /** @type {Record<string, ResourceDescriptor>} */
 export const RESOURCE_DESCRIPTORS = {
   references: {
@@ -236,6 +255,15 @@ export const RESOURCE_DESCRIPTORS = {
         csv: true,
       },
     },
+    filters: {
+      reference: {
+        op: 'citesReference',
+        prefix: 'REF',
+        target: 'references',
+        via: 'reference_id',
+        note: 'It matches `reference`.',
+      },
+    },
   },
   collections: {
     table: 'collections',
@@ -252,6 +280,7 @@ export const RESOURCE_DESCRIPTORS = {
     },
     children: [{ table: 'additional_collection_refs', fk: 'collection_id' }],
     includes: REFERENCE_INCLUDES,
+    filters: { reference: citesPrimaryOrAdditional('additional_collection_refs') },
   },
   schemas: {
     table: 'schemas',
@@ -261,6 +290,7 @@ export const RESOURCE_DESCRIPTORS = {
     // The same includes as collections, so the two stay alike. Schemas offer no
     // CSV, so `csv` has no effect here.
     includes: REFERENCE_INCLUDES,
+    filters: { reference: citesPrimaryOrAdditional('additional_schema_refs') },
   },
   // `taxa` carries NO `jsonbColumn`: it is a derived table of typed columns. It
   // is therefore unreadable by the generic repository, which selects a payload
@@ -340,6 +370,16 @@ export const RESOURCE_DESCRIPTORS = {
       collection: { op: 'linkPermid', prefix: 'COL', target: 'collections' },
       taxon: { op: 'taxonExact', prefix: 'TXN', target: 'taxa' },
       withinTaxon: { op: 'taxonSubtree', prefix: 'TXN', target: 'taxa' },
+      // Translated by occurrence-repository.js: the root's or the winner's reference.
+      reference: {
+        op: 'citesReference',
+        prefix: 'REF',
+        target: 'references',
+        note:
+          'It matches the reference the occurrence was recorded in (`reference`) and the one ' +
+          "its current identification cites (`identification.reference`), not a superseded " +
+          "identification's.",
+      },
     },
   },
 };

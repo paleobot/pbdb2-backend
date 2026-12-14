@@ -321,6 +321,24 @@ test('filters compose into one statement; a whole-subtree filter is resolved onc
   assert.doesNotMatch(first.text, /removed IS NOT TRUE AND o\.|o\.removed/, 'no removed predicate on the cache');
 });
 
+test('reference matches the root or the winner, by one bound permid, inside the page subquery', async () => {
+  const pg = fakeOccurrencePg();
+  const repository = makeOccurrenceRepository({ pg });
+  await repository.readHeads({ fields: { collection: 'COL-1-00', reference: 'REF-7-00' }, page: { limit: 10 } });
+  const [read] = pg.calls.filter((c) => /FROM occurrences o/.test(c.text));
+  const ref = String.raw`\(SELECT id FROM refs WHERE permid = \$2 AND succeeded_by_id IS NULL\)`;
+  const page = read.text.slice(read.text.indexOf('(SELECT * FROM occurrences o'));
+  assert.match(
+    page,
+    new RegExp(
+      String.raw`AND o\.id IN \(SELECT id FROM occurrences WHERE reference_id = ${ref} UNION ` +
+        String.raw`SELECT c\.id FROM identifications cw JOIN occurrences c ON c\.winning_identification_id = cw\.id ` +
+        String.raw`WHERE cw\.reference_id = ${ref}\) ORDER BY o\.permid_no`,
+    ),
+  );
+  assert.deepEqual(read.values, ['COL-1-00', 'REF-7-00', 11]);
+});
+
 test('a subtree with no names matches nothing, without reading the cache', async () => {
   const pg = fakeOccurrencePg();
   pg.query = async (text, values) => {
@@ -341,7 +359,7 @@ test('discovery lists occurrences and no identifications', async (t) => {
   assert.equal('identifications' in body.data.resources, false);
 });
 
-test('the description documents four occurrence GETs, the three link filters and no writes', async (t) => {
+test('the description documents four occurrence GETs, the four link filters and no writes', async (t) => {
   const doc = (await get(app(t), '/api/v1/openapi.json')).json();
   const paths = Object.keys(doc.paths).filter((p) => p.startsWith('/api/v1/occurrences'));
   assert.deepEqual(paths.sort(), [
@@ -353,8 +371,12 @@ test('the description documents four occurrence GETs, the three link filters and
   for (const path of paths) assert.deepEqual(Object.keys(doc.paths[path]), ['get'], path);
 
   const params = Object.fromEntries(doc.paths['/api/v1/occurrences'].get.parameters.map((p) => [p.name, p]));
-  assert.deepEqual(Object.keys(params), ['ids', 'limit', 'cursor', 'collection', 'taxon', 'withinTaxon', 'include']);
+  assert.deepEqual(Object.keys(params), [
+    'ids', 'limit', 'cursor', 'collection', 'taxon', 'withinTaxon', 'reference', 'include',
+  ]);
   assert.equal(params.collection.schema.pattern, '^COL-\\d+-\\d{2}$');
+  assert.equal(params.reference.schema.pattern, '^REF-\\d+-\\d{2}$');
+  assert.match(params.reference.description, /`reference`.*`identification\.reference`.*not a superseded/s);
   assert.equal(params.withinTaxon.schema.pattern, '^TXN-\\d+-\\d{2}$');
   const nested = doc.paths['/api/v1/occurrences/{permid}/identifications'].get.parameters.map((p) => p.name);
   assert.deepEqual(nested.sort(), ['cursor', 'ids', 'limit', 'permid']);

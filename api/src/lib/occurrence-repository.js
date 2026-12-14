@@ -79,6 +79,22 @@ const SUBTREE_SQL =
 /** The head collection row a `COL` permid names. */
 const COLLECTION_ID_SQL = '(SELECT id FROM collections WHERE permid = $n AND succeeded_by_id IS NULL)';
 
+/**
+ * The occurrences citing the reference a `REF` permid names (its head row, removed or
+ * not): recorded in it (the root's `reference_id`, on the cache row) or named by a
+ * winning identification that cites it. A UNION of index lookups: 33 ms for the
+ * most-cited reference, against 380 ms for `reference_id = … OR EXISTS (winner …)`,
+ * which walks the cache in key order (add-reference-filters, design.md D4). A
+ * superseded identification's reference does not count: the record does not show it.
+ */
+const CITES_REFERENCE_SQL =
+  'o.id IN (' +
+  'SELECT id FROM occurrences WHERE reference_id = $r' +
+  ' UNION ' +
+  'SELECT c.id FROM identifications cw JOIN occurrences c ON c.winning_identification_id = cw.id' +
+  ' WHERE cw.reference_id = $r)';
+const REFERENCE_ID_SQL = '(SELECT id FROM refs WHERE permid = $n AND succeeded_by_id IS NULL)';
+
 /** A rank object with its keys in schema order (`resolution`, `name`); JSONB sorts them otherwise. */
 function rankObject({ resolution, name }) {
   return {
@@ -227,7 +243,8 @@ export function makeOccurrenceRepository({ pg }) {
      * filters (AND). A `withinTaxon` whose subtree is empty matches nothing, and
      * is answered without reading the cache.
      *
-     * @param {{ ids?: string[], fields?: { collection?: string, taxon?: string, withinTaxon?: string },
+     * @param {{ ids?: string[],
+     *   fields?: { collection?: string, taxon?: string, withinTaxon?: string, reference?: string },
      *   page?: { limit?: number, cursor?: { permid: string, direction: 'next'|'prev' } } }} [criteria]
      */
     async readHeads({ ids, fields, page } = {}) {
@@ -243,6 +260,10 @@ export function makeOccurrenceRepository({ pg }) {
         predicates.push(`o.collection_id = ${COLLECTION_ID_SQL.replace('$n', bind(fields.collection))}`);
       }
       if (fields?.taxon !== undefined) predicates.push(`o.taxon_permid = ${bind(fields.taxon)}`);
+      if (fields?.reference !== undefined) {
+        const ref = REFERENCE_ID_SQL.replace('$n', bind(fields.reference));
+        predicates.push(CITES_REFERENCE_SQL.replaceAll('$r', ref));
+      }
       if (fields?.withinTaxon !== undefined) {
         const names = await subtreeOf(fields);
         if (names.length === 0) return { records: [], hasMore: false };

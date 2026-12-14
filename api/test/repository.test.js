@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { build, DEFAULT_PUBLIC_BASE_URL as BASE } from '../src/app.js';
 import { makeReadRepository } from '../src/lib/repository.js';
 import { referenceSource } from '../../payloadSchemas/reference.schema.js';
+import { RESOURCE_DESCRIPTORS } from '../src/lib/resource-tables.js';
 
 /**
  * DB-backed reads, driven with NO database: `build({ pg })` injects a fake
@@ -210,6 +211,55 @@ test('a filter naming an unknown match kind is refused when the repository is bu
     /Unknown field-filter op 'like'/,
   );
   assert.equal(pg.calls.length, 0);
+});
+
+test('reference on collections: one bound permid, primary or additional, composed with ids and the cursor', async () => {
+  const pg = fakePg(() => ({ rows: [] }));
+  const repository = makeReadRepository({ pg, ...RESOURCE_DESCRIPTORS.collections });
+  await repository.readHeads({
+    ids: ['COL-1-00', 'COL-2-00'],
+    fields: { reference: 'REF-7-00' },
+    page: { limit: 5, cursor: { permid: 'COL-1-00', direction: 'next' } },
+  });
+  const [head] = pg.calls;
+  const ref = String.raw`\(SELECT id FROM refs WHERE permid = \$2 AND succeeded_by_id IS NULL\)`;
+  assert.match(
+    head.text,
+    new RegExp(
+      String.raw`AND permid = ANY\(\$1\) AND id IN \(SELECT id FROM "collections" WHERE "reference_id" = ${ref} ` +
+        String.raw`UNION SELECT "collection_id" FROM "additional_collection_refs" WHERE "reference_id" = ${ref}\) ` +
+        String.raw`AND permid_no > \$3 ORDER BY permid_no ASC LIMIT \$4`,
+    ),
+  );
+  assert.deepEqual(head.values, [['COL-1-00', 'COL-2-00'], 'REF-7-00', '1', 6]);
+});
+
+test('reference on schemas reads its own child table; on authorities, the one column', async () => {
+  const pg = fakePg(() => ({ rows: [] }));
+  await makeReadRepository({ pg, ...RESOURCE_DESCRIPTORS.schemas }).readHeads({ fields: { reference: 'REF-7-00' } });
+  await makeReadRepository({ pg, ...RESOURCE_DESCRIPTORS.authorities }).readHeads({ fields: { reference: 'REF-7-00' } });
+  const [schemas, authorities] = pg.calls.filter((c) => c.text.includes('ORDER BY permid_no'));
+  assert.match(schemas.text, /UNION SELECT "schema_id" FROM "additional_schema_refs" WHERE "reference_id" = \(SELECT id FROM refs/);
+  assert.match(
+    authorities.text,
+    /WHERE succeeded_by_id IS NULL AND NOT COALESCE\(removed, false\) AND "reference_id" = \(SELECT id FROM refs WHERE permid = \$1 AND succeeded_by_id IS NULL\) ORDER BY/,
+  );
+  assert.doesNotMatch(authorities.text, /UNION/);
+  assert.deepEqual(authorities.values, ['REF-7-00', 101]);
+});
+
+test('a reference filter naming a child table the descriptor does not list is refused when built', () => {
+  const pg = fakePg(() => {
+    throw new Error('no query may run');
+  });
+  const { collections } = RESOURCE_DESCRIPTORS;
+  assert.throws(
+    () => makeReadRepository({
+      pg, ...collections,
+      filters: { reference: { ...collections.filters.reference, children: ['additional_colection_refs'] } },
+    }),
+    /Filter 'reference' on 'collections' names child table 'additional_colection_refs', which the descriptor does not list/,
+  );
 });
 
 test('enriched single read carries href hydrated from the route prefix', async (t) => {

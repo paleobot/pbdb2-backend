@@ -482,7 +482,8 @@ Still open:
 - Taxon → occurrences (`withinTaxon=`) is the next candidate. Its count is not cheap: it walks a
   subtree for every taxon on a page (Mammalia alone is about 94,000 occurrences). It probably gets
   `{ href }` by default.
-- References → occurrences needs a filter first.
+- References → occurrences, collections and authorities: the filter now exists (update of
+  2026-12-14 below).
 - ~~A collection filled by a later `include=collection` on occurrences carries no `occurrences`.~~
   Settled by `occurrence-includes` (update of 2026-12-11 below): a filled record is the target's
   list record, reverse relations included.
@@ -546,6 +547,23 @@ would be one declaration today), and the vocabulary stays small, about 13 occurr
 
 Revisit when declared paths pile up. Moving to derivation later is additive: every declared name is
 also a derived one.
+
+**Update 2026-12-14: the `reference` filter** (`add-reference-filters`). The occurrences,
+collections, authorities and schemas lists accept `reference=<REF permid>`. It matches a record when
+the reference appears in **any** reference field the record shows (rule A):
+- occurrences: `reference` (where it was recorded) or `identification.reference` (the current
+  winner's). A superseded identification's reference does not count: the record does not show it;
+- collections and schemas: the primary or any additional reference (Classic's `any_ref_id`);
+- authorities: their reference.
+
+Rule F, one filter per field (`primaryReference=`, `identificationReference=`), was rejected for
+now. Such narrower filters can still be added without changing what `reference` means. Taxa (through
+the authority) and specimens have no `reference` filter.
+
+Next candidate: reverse relations on a reference (`occurrences`, `collections`, `authorities`, each
+`{ count, href }`), the counterpart of Classic's `refs show=counts`. With the new indexes on
+`reference_id`, each count is one indexed query per page. One reference is cited by 31,701
+collections, and its pages take 115–137 ms on localhost (the change's design.md, "Verification").
 
 ## Full URLs in links
 
