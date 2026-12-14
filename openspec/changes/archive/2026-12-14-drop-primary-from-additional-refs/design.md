@@ -81,6 +81,12 @@ reference's `pbotID`, so it can be reported to PBot, and put the total on the ex
 Rejected because the script would first write rows it already knows are wrong, and the deferred
 trigger would fail its COMMIT anyway.
 
+**Runner (found at apply).** The runner fails a step that leaves any of its `writes` tables unchanged.
+After the filter, `pbot-schemas` writes 0 rows to `additional_schema_refs`, because PBot's only additional
+reference is the repeat. The table leaves `writes` but stays in `firstWriterOf`, the precedent being taxa's
+`cycle_cuts`, which "may legitimately be empty". The `Additional refs: … repeats=` line still reports what
+happened.
+
 ### D2. UNIQUE on `(parent_id, reference_id)`, immediate
 
 Declared in the `CREATE TABLE`s, not by `ALTER`:

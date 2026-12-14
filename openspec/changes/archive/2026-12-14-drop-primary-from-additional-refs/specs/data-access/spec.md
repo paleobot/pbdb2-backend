@@ -124,3 +124,61 @@ reads load no codec context. `specimens` has no backing table and stays stubbed.
 
 - **WHEN** the repository is built for a table with no payload `source`
 - **THEN** building it throws an error naming that table, and no query runs
+
+### Requirement: Responses of a resource with a payload source validate against its `out` variant
+For a resource read through its payload source, every GET response's `data`, after `href` hydration, SHALL
+validate against `deriveVariant(<source>, 'out')` compiled with `createAjv()`. Each list item counts as a
+`data`. A unit test SHALL check this for the single, list and multi-entity (`ids`) reads and for the stub
+read. An integration test against the real DDL SHALL check it for the single and list reads. Both SHALL cover
+a linked resource with a label, one without, and one that is soft-removed, for a resource whose source
+declares links. For references, which declare none, they SHALL cover a titled reference, an untitled one,
+and two publication types. For collections and schemas they SHALL also
+cover:
+- for collections, one with coordinates and one without;
+- child rows, none of which is the primary;
+- no child rows;
+- a removed primary;
+- a removed additional reference.
+
+A schema single read carries a `characters` tree that the schema `out` variant does
+not declare. Its `data` SHALL be checked in parts: the record without `characters`
+against the schema `out` variant, each character node without `characters` and
+`states` against the character `out` variant, and each state node without `states`
+against the state `out` variant. Whether `out` describes the tree is left to the API
+design (`docs/api-design-backlog.md`). The tree SHALL include a quantitative state, a
+state nested under a state, and a character nested under a character.
+
+The `out` variant is the response contract a client may rely on (`api/docs/response-contracts.md`, §2).
+A response field that `out` does not declare fails these tests.
+
+#### Scenario: Authority single read honours its contract
+- **WHEN** an authority citing a titled reference is read by `permid`
+- **THEN** `data` validates against the authority `out` variant
+
+#### Scenario: Authority list items honour the contract
+- **WHEN** the authorities list is read, including one authority whose reference has no title and one whose reference is soft-removed
+- **THEN** every item of `data` validates against the authority `out` variant
+
+#### Scenario: Stub honours the contract
+- **WHEN** authorities, collections, references or schemas are read with no database configured
+- **THEN** the stub `data` validates against that resource's `out` variant, a schema single read in parts as above
+
+#### Scenario: Collection reads honour their contract
+- **WHEN** collections are read singly, as a list and by `ids`, covering each case listed above
+- **THEN** every `data` validates against the collection `out` variant
+
+#### Scenario: Collection removal cases
+- **WHEN** a collection whose primary reference is soft-removed, and one with a soft-removed additional reference, are read
+- **THEN** the first has `primaryReference: null`, the second omits that reference from `additionalReferences`, and both validate against `out`
+
+#### Scenario: Reference reads honour their contract
+- **WHEN** references are read singly, as a list and by `ids`, including an untitled reference and references of two publication types
+- **THEN** every `data` validates against the reference `out` variant
+
+#### Scenario: Schema reads honour their contract
+- **WHEN** schemas are read as a list and by `ids`, covering each case listed above
+- **THEN** every `data` validates against the schema `out` variant
+
+#### Scenario: Schema tree honours its contract in parts
+- **WHEN** a schema is read singly
+- **THEN** its record without `characters` validates against the schema `out` variant, each character node without `characters` and `states` against the character `out` variant, and each state node without `states` against the state `out` variant

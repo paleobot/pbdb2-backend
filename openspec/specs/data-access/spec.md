@@ -134,8 +134,8 @@ reads load no codec context. `specimens` has no backing table and stays stubbed.
 
 #### Scenario: A collection is merged with its child rows and coordinates
 
-- **WHEN** a collection head with a `location`, `reference_id = 7`, and child rows citing 7 and 12 is read
-- **THEN** the record carries `location.coordinates.latitude` and `longitude`, `primaryReference` for ref 7, and `additionalReferences` for refs 7 and 12
+- **WHEN** a collection head with a `location`, `reference_id = 7`, and child rows citing 12 and 15 is read
+- **THEN** the record carries `location.coordinates.latitude` and `longitude`, `primaryReference` for ref 7, and `additionalReferences` for refs 12 and 15
 - **AND** no `id`, `reference_id`, `location` geometry or `refs.id` appears in it
 
 #### Scenario: A page of collections costs three queries
@@ -163,9 +163,9 @@ reads load no codec context. `specimens` has no backing table and stays stubbed.
 #### Scenario: A schema is merged with its child rows
 
 - **WHEN** a schema head with `reference_id = 7` and one `additional_schema_refs`
-  row citing 7 is read
+  row citing 9 is read
 - **THEN** the record carries `primaryReference` for ref 7 and
-  `additionalReferences` holding ref 7 once
+  `additionalReferences` holding ref 9 once
 - **AND** no `id`, `reference_id`, `references` or `refs.id` appears in it
 
 #### Scenario: A page of schemas costs three queries
@@ -271,7 +271,7 @@ declares links. For references, which declare none, they SHALL cover a titled re
 and two publication types. For collections and schemas they SHALL also
 cover:
 - for collections, one with coordinates and one without;
-- child rows, one of which repeats the primary;
+- child rows, none of which is the primary;
 - no child rows;
 - a removed primary;
 - a removed additional reference.
@@ -318,4 +318,3 @@ A response field that `out` does not declare fails these tests.
 #### Scenario: Schema tree honours its contract in parts
 - **WHEN** a schema is read singly
 - **THEN** its record without `characters` validates against the schema `out` variant, each character node without `characters` and `states` against the character `out` variant, and each state node without `states` against the state `out` variant
-

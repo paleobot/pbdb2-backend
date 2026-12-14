@@ -59,6 +59,8 @@ doing the same.
 - `reference-enrichment`: reads no longer say the primary usually appears in both fields. The "primary
   repeats as stored" scenario goes.
 - `data-access`: the merge scenarios stop using a child row that cites the primary.
+- `migration-runner`: `additional_schema_refs` is no longer a table `pbot-schemas` must grow. Its only PBot
+  row is the repeat, so it is legitimately empty, like `cycle_cuts` (found in the first localhost rebuild).
 
 ## Impact
 

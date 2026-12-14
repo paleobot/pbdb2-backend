@@ -318,11 +318,10 @@ more than the maximum page size. A reference that is no longer a current head by
 the time it is read SHALL leave its stub in place.
 
 `additionalReferences` SHALL be unordered, and SHALL carry one object per stored
-child row. A row citing the primary reference SHALL be returned like any other,
-so the primary usually appears in both fields: Classic's `secondary_refs`, which
-`additional_collection_refs` copies, lists it there, and the one
-`additional_schema_refs` row on localhost repeats its schema's primary too. Whether that changes awaits the
-collection reference model (`docs/api-design-backlog.md`).
+child row. The read SHALL NOT filter or deduplicate the rows: the primary never
+appears among them because no stored row cites it (`additional-refs-integrity`).
+Whether order is real data awaits the collection reference model
+(`docs/api-design-backlog.md`).
 
 #### Scenario: Collection read includes primary and additional references
 
@@ -370,11 +369,11 @@ collection reference model (`docs/api-design-backlog.md`).
   in `additionalReferences` is read with `include=additionalReferences`
 - **THEN** every item of every record's `additionalReferences` is filled
 
-#### Scenario: The primary repeats as stored
+#### Scenario: The primary is not among the additional references
 
-- **WHEN** a collection's child rows include one citing its primary reference
-- **THEN** that reference appears both as `data.primaryReference` and as an item
-  of `data.additionalReferences`, with or without either include
+- **WHEN** a collection or schema is read, with or without either include
+- **THEN** no item of `data.additionalReferences` has the `permid` of
+  `data.primaryReference`
 
 #### Scenario: Schema read includes primary and additional references
 
@@ -551,4 +550,3 @@ return SHALL leave its stub in place, with no field added.
 
 - **WHEN** a page of occurrences is read with `include=reference,identification.reference`
 - **THEN** the references both fields cite are read in one read of the references' current heads
-

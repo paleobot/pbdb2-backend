@@ -305,7 +305,7 @@ the count captured immediately before the step was spawned. The runner SHALL rec
 count, after count, and delta.
 
 Tables written per step: `persons` → `persons`; `pbot-persons` → `persons`; `refs` → `refs`; `pbot-refs` →
-`refs`; `pbot-schemas` → `schemas`, `characters`, `states`, `additional_schema_refs`; `authorities` →
+`refs`; `pbot-schemas` → `schemas`, `characters`, `states`; `authorities` →
 `authorities`; `authority-opinions` → `name_opinions`; `opinions` → `assignment_opinions`,
 `name_opinions`, `validity_opinions`; `collections` → `collections`, `additional_collection_refs`;
 `specimens` → `specimens`; `taxa` → `taxa_linnaean`, `taxa_clades`, `taxa_attachments`, `taxa`;
@@ -314,6 +314,11 @@ Tables written per step: `persons` → `persons`; `pbot-persons` → `persons`; 
 `rebuild_taxa_full()` also rewrites `cycle_cuts`, but `cycle_cuts` is not among the tables `taxa` writes
 for this purpose: it is a snapshot of the current cycle cuts and may legitimately be empty, so "the count
 increased" is not a valid check on it.
+
+`pbot-schemas` also writes `additional_schema_refs`, but it is not among the tables `pbot-schemas` writes for
+this purpose either: a schema's additional references that repeat its primary, or each other, are skipped
+(`pbot-schema-migration`), and PBot's only one is such a repeat, so the table may legitimately be empty. It
+stays a table `pbot-schemas` writes first, so the preflight still requires it to be empty.
 
 The runner SHALL NOT compare deltas against hard-coded expected row counts, so that the assertion does not
 drift as the source data changes.
@@ -337,6 +342,10 @@ drift as the source data changes.
 #### Scenario: Occurrences must fill all three tables
 - **WHEN** `occurrences` exits 0 but `occurrence_abundances` is still empty
 - **THEN** the runner reports the step as failed and halts
+
+#### Scenario: pbot-schemas may leave additional_schema_refs empty
+- **WHEN** `pbot-schemas` exits 0, inserts schemas, characters and states, and skips its only additional reference as a repeat of the primary
+- **THEN** the step succeeds although `additional_schema_refs` is unchanged at 0
 
 ### Requirement: The pbot-schemas step is verified beyond its exit code
 The runner SHALL capture the `pbot-schemas` step's standard output, parse its final summary lines, and

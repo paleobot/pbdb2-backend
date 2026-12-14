@@ -776,11 +776,12 @@ the same source also reads `refs`.
 
 The references SHALL be declared exactly as on the collection source ("The collection source declares its
 stored references"): `additionalReferences` is an unordered set with no `order`, no `minItems` and no
-`uniqueItems`; it holds every `additional_schema_refs` row of the schema, including one citing the
-primary; and neither property carries `readOnly`. The source SHALL NOT declare a `references` property.
-Its comment SHALL say that the rows are returned as stored and SHALL point at
-`docs/api-design-backlog.md`, "Collection reference model", whose answer applies to schemas as to
-collections.
+`uniqueItems`; it holds every `additional_schema_refs` row of the schema, none of which cites the
+primary (`additional-refs-integrity`); and neither property carries `readOnly`. The source SHALL NOT
+declare a `references` property. Its comment SHALL say that the rows are returned as stored, that the
+database refuses a row citing the primary, and SHALL point at `docs/api-design-backlog.md`, "Collection
+reference model", whose answer on order applies to schemas as to collections. The description of
+`additionalReferences` SHALL NOT say that it may include the primary.
 
 Base `required` SHALL be `title` and `year`. Root `x-create` SHALL require `primaryReference` and SHALL
 constrain `year` to `pattern: "^[0-9]{4}$"`, declared with `type: "string"` so that the `in-create` variant
@@ -818,10 +819,6 @@ in the file as comments.
 #### Scenario: No order on an additional reference
 - **WHEN** a create body carries `additionalReferences: [{ permid: "<p>", order: "2" }]`
 - **THEN** validation against `in-create` fails on `order`
-
-#### Scenario: The primary may repeat among the additional references
-- **WHEN** a merged schema has `primaryReference.permid` equal to the `permid` of one `additionalReferences` item
-- **THEN** it is valid against `out`
 
 #### Scenario: Four-digit year on create
 - **WHEN** create bodies otherwise valid carry `year: "0"`, `year: "abc"` and `year: "2023"`
@@ -985,15 +982,16 @@ be a `references[]` array with an `order`.
 
 - `additionalReferences` SHALL be an unordered set. It SHALL declare no `order`, no `minItems` and no
   `uniqueItems`. Items are emitted in a stable order, but the contract promises none.
-- `additionalReferences` SHALL hold every `additional_collection_refs` row of the collection. That
-  includes a row citing the primary reference, which most collections have because Classic's
-  `secondary_refs` lists the primary. The source SHALL NOT drop that row, and its comment SHALL say that
-  the primary usually repeats.
+- `additionalReferences` SHALL hold every `additional_collection_refs` row of the collection. None of
+  them cites the primary reference: the migration skips Classic's repeat of it, and the database
+  refuses one (`additional-refs-integrity`). The source SHALL NOT filter rows itself. Its comment and
+  the description of `additionalReferences` SHALL say that the primary is not among them, and SHALL
+  NOT say that it usually or may repeat.
 - Neither property SHALL carry `readOnly`. Their labels and `href` are read-only through `link`.
 - Root `x-create` SHALL require `primaryReference`. `additionalReferences` is optional on create.
 
 The reference model is with a committee (`docs/api-design-backlog.md`, "Collection reference model"). If
-order turns out to be wanted, or the primary leaves the child table, this requirement changes.
+order turns out to be wanted, this requirement changes.
 
 #### Scenario: Primary and additional references are links
 - **WHEN** the collection source is inspected
@@ -1005,9 +1003,9 @@ order turns out to be wanted, or the primary leaves the child table, this requir
 - **WHEN** a create body carries `additionalReferences: [{ permid: "<p>", order: "2" }]`
 - **THEN** validation against `in-create` fails on `order`
 
-#### Scenario: The primary may repeat among the additional references
-- **WHEN** a merged collection has `primaryReference.permid` equal to the `permid` of one `additionalReferences` item
-- **THEN** it is valid against `out`
+#### Scenario: The description does not promise a repeat
+- **WHEN** the collection source's `additionalReferences` description is read
+- **THEN** it does not say the primary is or may be included
 
 ### Requirement: `referenceLinks` codec
 The `referenceLinks` codec SHALL declare the source
@@ -1177,4 +1175,3 @@ Properties read from a column SHALL carry descriptive `x-storage` naming it. `oc
 #### Scenario: Writes are refused
 - **WHEN** `deriveVariant(occurrenceSource, 'in-create')` is requested
 - **THEN** it throws, as for every read-only source
-
