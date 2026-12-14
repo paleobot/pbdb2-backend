@@ -84,7 +84,7 @@ before(async () => {
     `INSERT INTO additional_collection_refs (authorizer_person_id, enterer_person_id, collection_id, reference_id)
      SELECT $1, $1, c.id, r.id
        FROM collections c
-       JOIN refs r ON r.id IN (c.reference_id, (SELECT min(id) FROM refs))
+       JOIN refs r ON r.id IN (SELECT id FROM refs ORDER BY id LIMIT 2) AND r.id <> c.reference_id
       WHERE c.id % 3 = 0`,
     [personId],
   );
@@ -209,7 +209,8 @@ test('authorities with include=reference: the reference columns, and the whole e
 test('collections with both reference includes: the reference columns, and the whole export is every JSON page', async (t) => {
   if (!db.available) return t.skip(db.reason);
 
-  // Collection 3 (id divisible by 3) has two additional references: its own primary and the first reference.
+  // A collection whose id is divisible by 3 has the first two references as additional references,
+  // less its own primary (never repeated), so most have two.
   const path = '/api/v1/collections?include=primaryReference,additionalReferences';
   const res = await app.inject({ method: 'GET', url: path, headers: { accept: 'text/csv' } });
   assert.equal(res.statusCode, 200);

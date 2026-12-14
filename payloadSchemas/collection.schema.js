@@ -425,11 +425,12 @@ const collectionProperties = {
 // and an unordered set of additional_collection_refs rows. Both are links
 // (lib/links.js); the label is the reference's title.
 //
-// The child rows are a copy of Classic's secondary_refs, which usually lists the
-// primary as well (242,310 of the 242,412 collections with rows on localhost), so
-// additionalReferences usually repeats primaryReference. It is returned as stored.
-// Whether order is real data, and whether the primary belongs in the child table,
-// is with a committee: docs/api-design-backlog.md, "Collection reference model".
+// The child rows come from Classic's secondary_refs, without the primary that
+// secondary_refs usually lists too: the migration skips it, and the database
+// refuses a child row citing its collection's primary (UNIQUE and deferred
+// triggers, db/02-core.sql). The rows are returned as stored. Whether order is
+// real data is with a committee: docs/api-design-backlog.md, "Collection reference
+// model".
 collectionProperties.primaryReference = {
     ...link({ target: "references", label: "title" }),
     "x-storage": { column: "reference_id", codec: "referencePermid" },
@@ -439,7 +440,7 @@ collectionProperties.additionalReferences = {
     type: "array",
     items: link({ target: "references", label: "title" }),
     "x-storage": { table: "additional_collection_refs", codec: "referenceLinks" },
-    description: "further references this collection is recorded from, unordered; usually includes the primary"
+    description: "further references this collection is recorded from, unordered; never the primary"
 };
 
 // Last, so a response lists it after the record's own fields.

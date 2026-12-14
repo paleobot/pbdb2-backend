@@ -31,6 +31,7 @@ const REFS_ROWS = [
   { k: '7', v: 'ref-7', l0: 'Fossil leaves', removed: false },
   { k: '9', v: 'ref-9', l0: null, removed: false },
   { k: '12', v: 'ref-12', l0: 'Withdrawn', removed: true },
+  { k: '15', v: 'ref-15', l0: 'Leaf margins', removed: false },
 ];
 
 // The references route's own head rows, read when the single authority read fills
@@ -158,8 +159,7 @@ const assertCollectionContract = (data) => assertPublished('Collection', data);
 const place = { toponym: { administrativeArea: { admin0: 'US', admin1: 'US-MT' } }, scale: 'outcrop' };
 // Three collection heads, as the head query returns them: `location` selected as
 // GeoJSON, `id` and `reference_id` as strings (bigints).
-//   col-1: coordinates; primary ref 7, which also appears among its child rows
-//          (as Classic's secondary_refs usually has it), plus untitled ref 9
+//   col-1: coordinates; primary ref 7; child rows citing ref 15 and untitled ref 9
 //   col-2: no location column; primary ref 9; no child rows
 //   col-3: a removed primary (ref 12), and a removed child row beside ref 7
 const COLLECTION_ROWS = [
@@ -170,7 +170,7 @@ const COLLECTION_ROWS = [
 // Child rows, deliberately not in id order for col-1: merge orders them by id.
 const CHILD_ROWS = [
   { parent: '101', id: '31', reference_id: '9' },
-  { parent: '101', id: '30', reference_id: '7' },
+  { parent: '101', id: '30', reference_id: '15' },
   { parent: '103', id: '40', reference_id: '7' },
   { parent: '103', id: '41', reference_id: '12' },
 ];
@@ -207,7 +207,7 @@ function collectionsPg() {
 
 const ref = (permid, title) => ({ permid, ...(title ? { title } : {}), href: `${BASE}/api/v1/references/${permid}` });
 
-test('collection single read: coordinates, a primary repeated among the additional references', async (t) => {
+test('collection single read: coordinates, and additional references by row id', async (t) => {
   const pg = collectionsPg();
   const app = build({ pg });
   t.after(() => app.close());
@@ -219,7 +219,7 @@ test('collection single read: coordinates, a primary repeated among the addition
     name: 'Alpha',
     location: { ...place, coordinates: { latitude: 45.5, longitude: -110.25 } },
     primaryReference: ref('ref-7', 'Fossil leaves'),
-    additionalReferences: [ref('ref-7', 'Fossil leaves'), ref('ref-9')],
+    additionalReferences: [ref('ref-15', 'Leaf margins'), ref('ref-9')],
     occurrences: { count: 2, href: `${BASE}/api/v1/occurrences?collection=col-1` },
   });
 
@@ -233,7 +233,7 @@ test('collection single read: coordinates, a primary repeated among the addition
   assert.equal(head.text.includes('json_build_object'), false);
   assert.equal(children.text, 'SELECT "collection_id" AS parent, "id", "reference_id" FROM "additional_collection_refs" WHERE "collection_id" = ANY($1) ORDER BY id');
   assert.deepEqual(children.values, [['101']]);
-  assert.deepEqual([...refs.values[0]].sort(), ['7', '9']);
+  assert.deepEqual([...refs.values[0]].sort(), ['15', '7', '9']);
   assert.match(fill.text, /^SELECT permid, "reference" AS payload FROM "refs"/);
   assert.deepEqual(fill.values[0], ['ref-7']);
   assert.match(count.text, /FROM collections c JOIN occurrences o ON o.collection_id = c.id/);
@@ -265,7 +265,7 @@ test('collection list: no coordinates, no child rows, and removed references', a
   assert.equal(children.length, 1);
   assert.deepEqual([...children[0].values[0]].sort(), ['101', '102', '103']);
   assert.equal(refs.length, 1);
-  assert.deepEqual([...refs[0].values[0]].sort(), ['12', '7', '9']);
+  assert.deepEqual([...refs[0].values[0]].sort(), ['12', '15', '7', '9']);
 });
 
 test('collection multi-entity read honours the contract', async (t) => {
@@ -501,7 +501,7 @@ const schemaPayload = (title) => ({
 });
 // Three schema heads (ids and reference_id as strings, as node-postgres returns
 // bigints), sharing REFS_ROWS with the authorities above:
-//   sch-1: primary ref 7, repeated among its child rows beside untitled ref 9
+//   sch-1: primary ref 7; child rows citing ref 15 and untitled ref 9
 //   sch-2: an untitled primary (ref 9); no child rows
 //   sch-3: a removed primary (ref 12), and a removed child row beside ref 7
 const SCHEMA_ROWS = [
@@ -511,7 +511,7 @@ const SCHEMA_ROWS = [
 ];
 const SCHEMA_CHILD_ROWS = [
   { parent: '4', id: '2', reference_id: '9' },
-  { parent: '4', id: '1', reference_id: '7' },
+  { parent: '4', id: '1', reference_id: '15' },
   { parent: '6', id: '3', reference_id: '7' },
   { parent: '6', id: '4', reference_id: '12' },
 ];
@@ -554,7 +554,7 @@ function schemasPg() {
   };
 }
 
-test('schema list: a repeated primary, no child rows, an untitled and removed references; three queries', async (t) => {
+test('schema list: additional references, no child rows, an untitled and removed references; three queries', async (t) => {
   const pg = schemasPg();
   const app = build({ pg });
   t.after(() => app.close());
@@ -563,7 +563,7 @@ test('schema list: a repeated primary, no child rows, an untitled and removed re
   assertSchemaContract(data);
   const [alpha, beta, gamma] = data;
   assert.deepEqual(alpha.primaryReference, ref('ref-7', 'Fossil leaves'));
-  assert.deepEqual(alpha.additionalReferences, [ref('ref-7', 'Fossil leaves'), ref('ref-9')], 'the primary repeats, by row id');
+  assert.deepEqual(alpha.additionalReferences, [ref('ref-15', 'Leaf margins'), ref('ref-9')], 'by row id');
   assert.deepEqual(beta.primaryReference, ref('ref-9'), 'an untitled primary has no title key');
   assert.deepEqual(beta.additionalReferences, [], 'no child rows');
   assert.equal(gamma.primaryReference, null, 'a removed primary');
@@ -577,7 +577,7 @@ test('schema list: a repeated primary, no child rows, an untitled and removed re
   assert.match(head.text, /^SELECT permid, "schema" AS payload, id, "reference_id" FROM "schemas"/);
   assert.equal(children.text, 'SELECT "schema_id" AS parent, "id", "reference_id" FROM "additional_schema_refs" WHERE "schema_id" = ANY($1) ORDER BY id');
   assert.deepEqual([...children.values[0]].sort(), ['4', '5', '6']);
-  assert.deepEqual([...refs.values[0]].sort(), ['12', '7', '9']);
+  assert.deepEqual([...refs.values[0]].sort(), ['12', '15', '7', '9']);
   assert.equal(pg.calls.length, 3);
 });
 

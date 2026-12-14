@@ -185,6 +185,27 @@ export async function resolveReference(reference, { byPbotID, byPbdbID }) {
 
 const refLookups = { byPbotID: lookupRefByPbotID, byPbdbID: lookupRefByPbdbID };
 
+// Splits a schema's resolved additional citations ({ id, ... }, in order) into
+// those to insert and the repeats: one whose refs.id is the primary's or one
+// already kept. pbdb2 never repeats the primary (additional-refs-integrity), and
+// PBot can link a Schema to one Reference twice, or two PBot references can
+// resolve to one Classic ref through pbdbid. Compared on the resolved refs.id.
+export function splitRepeats(primaryId, citations) {
+  const seen = new Set([String(primaryId)]);
+  const insert = [];
+  const repeats = [];
+  for (const citation of citations) {
+    const key = String(citation.id);
+    if (seen.has(key)) {
+      repeats.push(citation);
+    } else {
+      seen.add(key);
+      insert.push(citation);
+    }
+  }
+  return { insert, repeats };
+}
+
 // Names the pbdbid in an unresolved-reference warning, when there is one.
 function pbdbidNote(reference) {
   const pbdbid = reference.pbdbid?.trim();
@@ -308,7 +329,7 @@ async function main() {
 
   const stats = {
     schemasFetched: 0, schemasInserted: 0, schemasSkipped: 0,
-    additionalRefsInserted: 0,
+    additionalRefsInserted: 0, additionalRefRepeats: 0,
     primaryRefsViaPbdbid: 0, additionalRefsViaPbdbid: 0,
     charactersFetched: 0, charactersInserted: 0, characterOrphans: 0, charactersSkipped: 0,
     statesFetched: 0, statesInserted: 0, stateOrphans: 0, statesSkipped: 0,
@@ -446,7 +467,8 @@ async function main() {
     schemaPbotIdToId.set(schema.pbotID, schemaId);
     stats.schemasInserted++;
 
-    // Insert additional references
+    // Resolve the additional references, then insert all but the repeats
+    const citations = [];
     for (let i = 1; i < sortedRefs.length; i++) {
       const addlRef = sortedRefs[i].Reference;
       if (!addlRef?.pbotID) {
@@ -463,19 +485,27 @@ async function main() {
         logPbdbidResolution(schema, addlRef, addl, 'additional');
         stats.additionalRefsViaPbdbid++;
       }
-      const addlRefPgId = addl.id;
+      citations.push({ id: addl.id, reference: addlRef });
+    }
 
+    const { insert, repeats } = splitRepeats(primaryRefPgId, citations);
+    for (const { id, reference } of repeats) {
+      const what = String(id) === String(primaryRefPgId) ? 'the primary' : 'a reference already listed';
+      console.log(`  Schema ${schema.pbotID} — additional reference ${reference.pbotID} repeats ${what} (refs.id ${id}), skipping`);
+      stats.additionalRefRepeats++;
+    }
+    for (const { id } of insert) {
       await pg.query(
         `INSERT INTO additional_schema_refs (authorizer_person_id, enterer_person_id, schema_id, reference_id)
          VALUES ($1, $2, $3, $4)`,
-        [AUTHORIZER_PERSON_ID, entererPgId, schemaId, addlRefPgId]
+        [AUTHORIZER_PERSON_ID, entererPgId, schemaId, id]
       );
       stats.additionalRefsInserted++;
     }
   }
 
   console.log(`  Inserted ${stats.schemasInserted} schemas (skipped ${stats.schemasSkipped})`);
-  console.log(`  Inserted ${stats.additionalRefsInserted} additional schema refs`);
+  console.log(`  Inserted ${stats.additionalRefsInserted} additional schema refs (skipped ${stats.additionalRefRepeats} repeats)`);
 
   // =====================================================================
   // PHASE 2: Characters (level-by-level)
@@ -670,7 +700,7 @@ async function main() {
 
   console.log('\n  === Migration Summary ===');
   console.log(`  Schemas:    fetched=${stats.schemasFetched}, inserted=${stats.schemasInserted}, skipped=${stats.schemasSkipped}`);
-  console.log(`  Additional refs: inserted=${stats.additionalRefsInserted}`);
+  console.log(`  Additional refs: inserted=${stats.additionalRefsInserted}, repeats=${stats.additionalRefRepeats}`);
   console.log(`  Refs via pbdbid: primary=${stats.primaryRefsViaPbdbid}, additional=${stats.additionalRefsViaPbdbid}`);
   console.log(`  Characters: fetched=${stats.charactersFetched}, inserted=${stats.charactersInserted}, orphans=${stats.characterOrphans}, skipped=${stats.charactersSkipped}`);
   console.log(`  States:     fetched=${stats.statesFetched}, inserted=${stats.statesInserted}, orphans=${stats.stateOrphans}, skipped=${stats.statesSkipped}`);

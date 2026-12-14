@@ -124,15 +124,15 @@ test('list returns one record per non-removed lineage head', async (t) => {
   assert.equal(all.find((r) => r.permid === live1).title, 'L1 v2');
 });
 
-test('schema read: merged head, a repeated primary, and a merged tree of current versions', async (t) => {
+test('schema read: merged head, its references, and a merged tree of current versions', async (t) => {
   if (!ctx.available) return t.skip(ctx.reason);
 
   const ref = await insertRef(ctx.pool, { permid: await mintPermid(ctx.pool, 'REF'), personId, reference: { title: 'Backing ref' } });
   const schema = await insertSchema(ctx.pool, {
     permid: await mintPermid(ctx.pool, 'SCH'), personId, schema: schemaPayload('Leaf architecture'), referenceId: ref.id,
   });
-  // The one localhost child row repeats its schema's primary; so does this one.
-  await insertAdditionalSchemaRef(ctx.pool, { schemaId: schema.id, referenceId: ref.id, personId });
+  const other = await insertRef(ctx.pool, { permid: await mintPermid(ctx.pool, 'REF'), personId, reference: { title: 'Other ref' } });
+  await insertAdditionalSchemaRef(ctx.pool, { schemaId: schema.id, referenceId: other.id, personId });
 
   const leaf = await insertCharacter(ctx.pool, { schemaId: schema.id, character: { name: 'Leaf', definition: 'The lamina' }, sortOrder: 1 });
   const margin = await insertCharacter(ctx.pool, { characterId: leaf.id, character: { name: 'Margin' }, sortOrder: 1 });
@@ -149,7 +149,7 @@ test('schema read: merged head, a repeated primary, and a merged tree of current
   assertSchemaTreeContract(data);
   const link = { title: 'Backing ref', permid: ref.permid, href: `${BASE}/api/v1/references/${ref.permid}` };
   assert.deepEqual(data.primaryReference, link);
-  assert.deepEqual(data.additionalReferences, [link], 'the primary repeats as stored');
+  assert.deepEqual(data.additionalReferences, [{ title: 'Other ref', permid: other.permid, href: `${BASE}/api/v1/references/${other.permid}` }]);
 
   assert.equal(data.characters.length, 1);
   const [leafNode] = data.characters;
@@ -367,11 +367,12 @@ test('collection reference includes fill with the references-route record', asyn
   const primary = await insertRef(ctx.pool, { permid: await mint(), personId, reference: journalArticle(501) });
   const other = await insertRef(ctx.pool, { permid: await mint(), personId, reference: journalArticle(502) });
   const gone = await insertRef(ctx.pool, { permid: await mint(), personId, reference: journalArticle(503), removed: true });
+  const another = await insertRef(ctx.pool, { permid: await mint(), personId, reference: journalArticle(504) });
   const collection = (name) => ({ name, location: { toponym: { administrativeArea: { admin0: 'US' } }, scale: 'outcrop' } });
   const colPermid = await mintPermid(ctx.pool, 'COL');
   const col = await insertCollection(ctx.pool, { permid: colPermid, personId, collection: collection('Included A'), referenceId: primary.id });
-  // The primary repeated among the child rows (as migrated), and a removed reference.
-  for (const ref of [primary, other, gone]) {
+  // Two live additional references and a removed one.
+  for (const ref of [other, another, gone]) {
     await insertAdditionalCollectionRef(ctx.pool, { collectionId: col.id, referenceId: ref.id, personId });
   }
   const orphanPermid = await mintPermid(ctx.pool, 'COL');
@@ -382,19 +383,19 @@ test('collection reference includes fill with the references-route record', asyn
   const get = async (url) => (await app.inject({ method: 'GET', url })).json();
   const href = (permid) => `${BASE}/api/v1/references/${permid}`;
   const target = async (ref) => ({ ...(await get(`/api/v1/references/${ref.permid}`)).data, href: href(ref.permid) });
-  const [fullPrimary, fullOther] = [await target(primary), await target(other)];
+  const [fullPrimary, fullOther, fullAnother] = [await target(primary), await target(other), await target(another)];
   const stub = (ref, n) => ({ permid: ref.permid, title: `Included reference ${n}`, href: href(ref.permid) });
 
   // The list: stubs by default; each include fills its own field.
   const [plain] = (await get(`/api/v1/collections?ids=${colPermid}`)).data;
   assert.deepEqual(plain.primaryReference, stub(primary, 501));
-  assert.deepEqual(plain.additionalReferences, [stub(primary, 501), stub(other, 502)], 'the removed one is omitted');
+  assert.deepEqual(plain.additionalReferences, [stub(other, 502), stub(another, 504)], 'the removed one is omitted');
 
   const both = (await get(`/api/v1/collections?ids=${colPermid},${orphanPermid}&include=primaryReference,additionalReferences`)).data;
   for (const item of both) assertCollectionContract(item);
   const filled = both.find((c) => c.permid === colPermid);
   assert.deepEqual(filled.primaryReference, fullPrimary);
-  assert.deepEqual(filled.additionalReferences, [fullPrimary, fullOther], 'the repeated primary is filled too; order kept');
+  assert.deepEqual(filled.additionalReferences, [fullOther, fullAnother], 'order kept');
   assert.ok('legacyIDs' in filled.primaryReference);
   const orphan = both.find((c) => c.permid === orphanPermid);
   assert.equal(orphan.primaryReference, null, 'a removed primary stays null');
@@ -406,7 +407,7 @@ test('collection reference includes fill with the references-route record', asyn
     const single = (await get(url)).data;
     assertCollectionContract(single);
     assert.deepEqual(single, withPrimary, url);
-    assert.deepEqual(single.additionalReferences, [stub(primary, 501), stub(other, 502)]);
+    assert.deepEqual(single.additionalReferences, [stub(other, 502), stub(another, 504)]);
   }
 });
 
@@ -458,8 +459,8 @@ test('a read citing more than 1,000 distinct references fills every one, in one 
   });
   await ctx.pool.query(
     `INSERT INTO additional_collection_refs (authorizer_person_id, enterer_person_id, collection_id, reference_id)
-     SELECT $1, $1, $2, r.id FROM refs r WHERE r.permid = ANY($3) ORDER BY r.id`,
-    [personId, col.id, permids],
+     SELECT $1, $1, $2, r.id FROM refs r WHERE r.permid = ANY($3) AND r.id <> $4 ORDER BY r.id`,
+    [personId, col.id, permids, first.id],
   );
 
   const pg = recording(ctx.pool);
@@ -470,7 +471,7 @@ test('a read citing more than 1,000 distinct references fills every one, in one 
   assert.equal(res.statusCode, 200);
   const { data } = res.json();
   assertCollectionContract(data);
-  assert.equal(data.additionalReferences.length, n);
+  assert.equal(data.additionalReferences.length, n - 1, 'every one but the primary');
   assert.ok(data.additionalReferences.every((ref) => ref.publicationType === 'other'));
   assert.equal(data.primaryReference.publicationType, 'other');
   assert.equal(pg.texts.filter((text) => text.includes('"reference" AS payload FROM "refs"')).length, 1);
@@ -511,7 +512,7 @@ test('reference routes honour the out contract over real PostgreSQL', async (t) 
   assert.deepEqual(list.find((r) => r.permid === untitled.permid), { permid: untitled.permid, ...untitledPayload });
 });
 
-test('collection read merges coordinates and embeds references, a repeated primary included', async (t) => {
+test('collection read merges coordinates and embeds its references', async (t) => {
   if (!ctx.available) return t.skip(ctx.reason);
 
   const primaryPermid = await mintPermid(ctx.pool, 'REF');
@@ -529,8 +530,6 @@ test('collection read merges coordinates and embeds references, a repeated prima
     referenceId: primary.id,
     location: 'SRID=4326;POINT(-110.25 45.5)',
   });
-  // As Classic's secondary_refs usually has it, the primary is also a child row.
-  await insertAdditionalCollectionRef(ctx.pool, { collectionId: col.id, referenceId: primary.id, personId });
   await insertAdditionalCollectionRef(ctx.pool, { collectionId: col.id, referenceId: add1.id, personId });
   await insertAdditionalCollectionRef(ctx.pool, { collectionId: col.id, referenceId: add2.id, personId });
 
@@ -539,7 +538,6 @@ test('collection read merges coordinates and embeds references, a repeated prima
   assert.deepEqual(head.location.coordinates, { latitude: 45.5, longitude: -110.25 });
   assert.deepEqual(head.primaryReference, { title: 'Primary', permid: primaryPermid });
   assert.deepEqual(head.additionalReferences, [
-    { title: 'Primary', permid: primaryPermid },
     { title: 'Add 1', permid: add1Permid },
     { permid: add2Permid },
   ], 'stored rows in id order; an untitled reference has no title key');
@@ -552,7 +550,7 @@ test('collection read merges coordinates and embeds references, a repeated prima
   const { data } = (await app.inject({ method: 'GET', url: `/api/v1/collections/${collectionPermid}` })).json();
   assertCollectionContract(data);
   assert.equal(data.primaryReference.href, `${BASE}/api/v1/references/${primaryPermid}`);
-  assert.deepEqual(data.additionalReferences.map((r) => r.href), [primaryPermid, add1Permid, add2Permid].map((p) => `${BASE}/api/v1/references/${p}`));
+  assert.deepEqual(data.additionalReferences.map((r) => r.href), [add1Permid, add2Permid].map((p) => `${BASE}/api/v1/references/${p}`));
   const list = (await app.inject({ method: 'GET', url: `/api/v1/collections?ids=${collectionPermid}` })).json().data;
   assert.equal(list.length, 1);
   assertCollectionContract(list[0]);
@@ -696,13 +694,12 @@ test('a collection whose primary reference is removed reads it as null', async (
 
   const collectionPermid = await mintPermid(ctx.pool, 'COL');
   const gone = await insertRef(ctx.pool, { permid: await mintPermid(ctx.pool, 'REF'), personId, reference: { title: 'Gone' }, removed: true });
-  const col = await insertCollection(ctx.pool, { permid: collectionPermid, personId, referenceId: gone.id });
-  await insertAdditionalCollectionRef(ctx.pool, { collectionId: col.id, referenceId: gone.id, personId });
+  await insertCollection(ctx.pool, { permid: collectionPermid, personId, referenceId: gone.id });
 
   const head = await collectionsRepo().readHead(collectionPermid);
   assertCollectionContract(head);
   assert.equal(head.primaryReference, null);
-  assert.deepEqual(head.additionalReferences, [], 'its repeat among the child rows is omitted too');
+  assert.deepEqual(head.additionalReferences, []);
 });
 
 /**

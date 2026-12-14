@@ -11,10 +11,9 @@
  * References are declared exactly as on collection: the primary in
  * schemas.reference_id (primaryReference), and an unordered set of
  * additional_schema_refs rows (additionalReferences). Both are links
- * (lib/links.js) and neither is in the jsonb. The rows are returned as stored;
- * the one row on localhost repeats its schema's primary, as Classic's
- * secondary_refs do on collections. Whether order is real data, and whether the
- * primary belongs in the child table, is with a committee:
+ * (lib/links.js) and neither is in the jsonb. The rows are returned as stored,
+ * and none cites the primary: the migration skips a repeat, and the database
+ * refuses one (db/02-core.sql). Whether order is real data is with a committee:
  * docs/api-design-backlog.md, "Collection reference model". Its answer applies
  * to schemas as to collections.
  *
@@ -47,7 +46,7 @@ const schemaProperties = {
 		type: "array",
 		items: link({ target: "references", label: "title" }),
 		"x-storage": { table: "additional_schema_refs", codec: "referenceLinks" },
-		description: "further references this schema is recorded from, unordered; may include the primary"
+		description: "further references this schema is recorded from, unordered; never the primary"
 	},
 	year: {
 		type: "string",

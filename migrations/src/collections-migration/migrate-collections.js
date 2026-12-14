@@ -481,8 +481,9 @@ async function main() {
   let collectionsInserted = 0;
   let secondaryInserted = 0;
   let orphanSecondaryRef = 0;
+  let primaryRepeatSkipped = 0;
   const logOrphanSecondary = makeSampleLogger('orphan secondary ref');
-  // collection_no → { id, authorizerPersonId, entererPersonId }
+  // collection_no → { id, referenceId, authorizerPersonId, entererPersonId }
   const collectionMeta = new Map();
 
   try {
@@ -523,6 +524,7 @@ async function main() {
         const s = permidToStaged.get(r.permid);
         collectionMeta.set(s.collection_no, {
           id: r.id,
+          referenceId: s.reference_id,
           authorizerPersonId: s.authorizerPersonId,
           entererPersonId: s.entererPersonId,
         });
@@ -544,6 +546,13 @@ async function main() {
         if (!reference_id) {
           orphanSecondaryRef++;
           logOrphanSecondary(`collection_no=${collection_no} reference_no=${reference_no}`);
+          continue;
+        }
+        // Classic's secondary_refs lists most collections' own primary; pbdb2 does
+        // not repeat it (additional-refs-integrity), and the deferred trigger would
+        // refuse the COMMIT. Counted, not logged: there are ~278k.
+        if (reference_id === meta.referenceId) {
+          primaryRepeatSkipped++;
           continue;
         }
         acrRows.push({
@@ -604,6 +613,7 @@ async function main() {
   console.log(`  admin1 unresolved (flag):  ${admin1Unresolved}`);
   console.log(`  Altitude dropped (flag):   ${altitudeDropped}`);
   console.log(`  Orphan secondary ref:      ${orphanSecondaryRef}`);
+  console.log(`  Primary repeats skipped:   ${primaryRepeatSkipped}`);
 
   const { rows: c1 } = await pg.query('SELECT COUNT(*)::int AS n FROM collections');
   const { rows: c2 } = await pg.query('SELECT COUNT(*)::int AS n FROM additional_collection_refs');

@@ -96,7 +96,7 @@ test('reads expose only permid + payload — no internal ids or chain columns le
 });
 
 // A schema head as the source path selects it (id and reference_id are bigints,
-// so strings), one child row repeating its primary, and the tree query's row:
+// so strings), one child row citing another reference, and the tree query's row:
 // a character holding a quantitative state and a qualitative one.
 const SCHEMA_HEAD = { id: '4', permid: 'sch-1', payload: { title: 'Leaf architecture', year: '2023' }, reference_id: '7' };
 const SCHEMA_TREE_ROW = {
@@ -112,8 +112,13 @@ const SCHEMA_TREE_ROW = {
 function schemasPg() {
   return fakePg((text, values) => {
     if (text.includes('WITH RECURSIVE')) return { rows: values[0] === 'sch-1' ? [SCHEMA_TREE_ROW] : [] };
-    if (text.includes('FROM "additional_schema_refs"')) return { rows: [{ parent: '4', id: '1', reference_id: '7' }] };
-    if (text.includes('FROM "refs"')) return { rows: [{ k: '7', v: 'ref-7', l0: 'Primary', removed: false }] };
+    if (text.includes('FROM "additional_schema_refs"')) return { rows: [{ parent: '4', id: '1', reference_id: '8' }] };
+    if (text.includes('FROM "refs"')) {
+      return {
+        rows: [{ k: '7', v: 'ref-7', l0: 'Primary', removed: false }, { k: '8', v: 'ref-8', l0: 'Additional', removed: false }]
+          .filter((r) => values[0].includes(r.k)),
+      };
+    }
     return { rows: [SCHEMA_HEAD].filter((r) => r.permid === values[0]) };
   });
 }
@@ -215,7 +220,7 @@ test('enriched single read carries href hydrated from the route prefix', async (
   const res = await app.inject({ method: 'GET', url: '/api/v1/schemas/sch-1' });
   const { data } = res.json();
   assert.deepEqual(data.primaryReference, { permid: 'ref-7', title: 'Primary', href: `${BASE}/api/v1/references/ref-7` });
-  assert.deepEqual(data.additionalReferences, [{ permid: 'ref-7', title: 'Primary', href: `${BASE}/api/v1/references/ref-7` }]);
+  assert.deepEqual(data.additionalReferences, [{ permid: 'ref-8', title: 'Additional', href: `${BASE}/api/v1/references/ref-8` }]);
 });
 
 test('stub reads expose the enriched reference shape with href (no DB configured)', async (t) => {

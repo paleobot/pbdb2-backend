@@ -1038,40 +1038,37 @@ name_opinions back on its own prefix) is the recorded fallback, as a change of i
 
 ## Collection reference model
 
-**With the committee (2026-10-08).** Two questions are open: is reference order real data, and
-where does the primary live? Nothing stores order today. `additional_collection_refs` is a copy of
-Classic's `secondary_refs`, an unordered set. Classic also lists the primary there for 242,311 of
-the 242,423 collections that have rows. For 187,540 collections the primary is the only row.
+**With the committee (2026-10-08): is reference order real data?** Nothing stores order today.
+A collection's or schema's primary is `reference_id` on the parent, and its other references are an
+unordered set of child rows (`additional_collection_refs`, `additional_schema_refs`). The answer
+decides what comes next:
+- **Order wanted:** keep only the child table, with a position column, and drop `reference_id`. The
+  primary is the first item, and the source goes back to one ordered array.
+- **Order not wanted:** nothing changes; the two fields stay.
 
-Until there's an answer, `collection-reads-from-payload-schemas` returns what is stored:
-`primaryReference` from `collections.reference_id`, and an unordered `additionalReferences` with the
-primary usually repeated. The answer decides what comes next:
-- **Order wanted:** keep only the child table, with a position column, and drop
-  `collections.reference_id`. The primary is the first item, and the source goes back to one
-  ordered array.
-- **Order not wanted:** keep `reference_id` as the primary, and change the migration to stop
-  copying it into `additional_collection_refs` (about 242k fewer rows). The two fields stay.
+**Done 2026-12-14: the primary is not repeated** (decided 2026-12-10,
+`drop-primary-from-additional-refs`). Classic's `secondary_refs` lists the collection's own primary
+for 277,996 of the 278,151 collections that have rows, and PBot linked one schema to the same
+Reference twice. The migrations copied both. Now:
+- the collections migration skips a secondary ref resolving to the primary (277,995 on localhost),
+  and the schema migration skips one resolving to the primary or to one already kept (1);
+- `UNIQUE (parent, reference_id)` on both child tables, and deferred constraint triggers
+  (`db/02-core.sql`) refuse, at COMMIT, any child row citing its parent's primary, so no writer can
+  bring the repeat back.
 
-**Decided 2026-12-10: the primary is not repeated in pbdb2.** The repeat came over from Classic's
-`secondary_refs` in the migration. pbdb2 should not keep it, whatever the committee says about
-order. Both options above already end there: under "order wanted" the primary is the first item and
-there is no separate field, and under "order not wanted" the migration stops copying it. The fix is
-in the migration, and it isn't scheduled yet. On localhost (2026-12-10), 278,150 of 279,599 current
-collections have child rows, and all but 155 of those 278,150 list their primary there. Until the
-fix, reads return the rows as stored. That includes `include=additionalReferences`
-(`collection-schema-include-references`), which fills the repeat like any other item. This also
-answers the write-path question below: a write may not cite the primary again among the additional
-references.
-
-Schemas have had the collection shape since 2026-10-16 (`schema-reads-from-payload-schemas`):
-`primaryReference` from `schemas.reference_id`, and an unordered `additionalReferences` from
-`additional_schema_refs`, whose one localhost row repeats its schema's primary. The answer therefore
-applies to collections and schemas alike, as the same edit to both; for schemas it touches 8 rows.
+`additional_collection_refs` went from 441,514 rows to 163,519: 87,601 current collections keep
+additional references, and the rest read `additionalReferences: []`. Both outcomes of the order
+question are compatible with this.
 
 **Write path, either way:**
 - Does a PATCH that rewrites the references keep a removed reference that GET omitted?
-- May a write cite the primary again among the additional references? **No** (decided 2026-12-10,
-  above).
+- May a write cite the primary again among the additional references? **No** (decided 2026-12-10).
+  A create, PUT or PATCH whose *merged* result has `primaryReference.permid` among
+  `additionalReferences[].permid` is a **400** in the standard error envelope, naming both fields
+  (decided 2026-12-14). The server does not swap them for the client: to swap the primary with an
+  additional reference, a client sends both fields in one request. The write runs in one transaction;
+  the deferred triggers check only the state at COMMIT, so the version swing moving child rows
+  midway does not trip them, and they back up the 400 rather than replace it.
 
 ## Reference list filters
 

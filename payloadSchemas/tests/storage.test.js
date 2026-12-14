@@ -148,9 +148,9 @@ test('a superseded reference is never cited: its permid resolves to the head', a
 // A refs context as loadCodecContext builds it for authority: titles as labels
 // (ref 9 has none), and ref 12 a soft-removed head.
 const labelledRefs = () => {
-  const ctx = refsContext([['7', 'r-7'], ['9', 'r-9'], ['12', 'r-12']]);
+  const ctx = refsContext([['7', 'r-7'], ['9', 'r-9'], ['12', 'r-12'], ['15', 'r-15']]);
   Object.assign(ctx.get('refs'), {
-    labels: new Map([['7', { title: 'Fossil leaves' }], ['9', {}], ['12', { title: 'Gone' }]]),
+    labels: new Map([['7', { title: 'Fossil leaves' }], ['9', {}], ['12', { title: 'Gone' }], ['15', { title: 'Leaf margins' }]]),
     removed: new Set(['12']),
   });
   return ctx;
@@ -222,10 +222,10 @@ test('a single-property codec learns its property name; wgs84Point, serving two,
   assert.deepEqual(merged.location.coordinates, { latitude: 1, longitude: 2 });
 });
 
-test('referenceLinks merges child rows by id to labelled links, keeping a repeated primary', () => {
-  const merged = merge(collectionSource, storedCollection([['31', '9'], ['30', '7']]), labelledRefs());
+test('referenceLinks merges child rows by id to labelled links', () => {
+  const merged = merge(collectionSource, storedCollection([['31', '9'], ['30', '15']]), labelledRefs());
   assert.deepEqual(merged.primaryReference, { permid: 'r-7', title: 'Fossil leaves' });
-  assert.deepEqual(merged.additionalReferences, [{ permid: 'r-7', title: 'Fossil leaves' }, { permid: 'r-9' }]);
+  assert.deepEqual(merged.additionalReferences, [{ permid: 'r-15', title: 'Leaf margins' }, { permid: 'r-9' }]);
   assert.equal(JSON.stringify(merged).includes('"30"'), false, 'no row or refs id reaches the payload');
 });
 
@@ -244,10 +244,10 @@ test('referenceLinks split reads permids only, in item order, and refuses a remo
   const { columns, children, jsonb } = split(collectionSource, {
     name: 'c',
     primaryReference: { permid: 'r-7', title: 'Fossil leaves' },
-    additionalReferences: [{ permid: 'r-9', href: '/x' }, { permid: 'r-7', title: 'Fossil leaves' }],
+    additionalReferences: [{ permid: 'r-9', href: '/x' }, { permid: 'r-15', title: 'Leaf margins' }],
   }, ctx);
   assert.deepEqual(columns, { reference_id: '7' });
-  assert.deepEqual(children, { additional_collection_refs: [{ reference_id: '9' }, { reference_id: '7' }] });
+  assert.deepEqual(children, { additional_collection_refs: [{ reference_id: '9' }, { reference_id: '15' }] });
   assert.deepEqual(jsonb, { name: 'c' });
   assert.deepEqual(split(collectionSource, { name: 'c', additionalReferences: [] }, ctx).children, { additional_collection_refs: [] });
   assert.deepEqual(split(collectionSource, { name: 'c' }, ctx).children, {}, 'absent emits nothing');
@@ -256,12 +256,12 @@ test('referenceLinks split reads permids only, in item order, and refuses a remo
   assert.throws(() => merge(collectionSource, storedCollection([['30', '404']]), ctx), /referenceLinks: refs.id has no entry for "404"/);
 });
 
-test('collection round trip with a repeated primary: merge, drop root read-only keys, split', () => {
-  const stored = storedCollection([['30', '7'], ['31', '9']]);
+test('collection round trip: merge, drop root read-only keys, split', () => {
+  const stored = storedCollection([['30', '15'], ['31', '9']]);
   const { permid, legacyIDs, ...writable } = merge(collectionSource, stored, labelledRefs());
   const parts = split(collectionSource, writable, labelledRefs());
   assert.equal(parts.columns.reference_id, '7');
-  assert.deepEqual(parts.children.additional_collection_refs.map((r) => r.reference_id), ['7', '9']);
+  assert.deepEqual(parts.children.additional_collection_refs.map((r) => r.reference_id), ['15', '9']);
   assert.deepEqual(parts.jsonb, stored.jsonb);
 });
 
@@ -274,9 +274,9 @@ const storedSchema = (childRefs, primary = '7') => ({
 });
 
 test('referencePermid merges the schema primary, and no references key is emitted', () => {
-  const merged = merge(schemaSource, storedSchema([['40', '7']]), labelledRefs());
+  const merged = merge(schemaSource, storedSchema([['40', '15']]), labelledRefs());
   assert.deepEqual(merged.primaryReference, { permid: 'r-7', title: 'Fossil leaves' });
-  assert.deepEqual(merged.additionalReferences, [{ permid: 'r-7', title: 'Fossil leaves' }], 'a repeated primary is kept');
+  assert.deepEqual(merged.additionalReferences, [{ permid: 'r-15', title: 'Leaf margins' }]);
   assert.equal('references' in merged, false);
   assert.equal(JSON.stringify(merged).includes('"40"'), false, 'no row or refs id reaches the payload');
   assert.deepEqual(merge(schemaSource, storedSchema([]), labelledRefs()).additionalReferences, []);
@@ -286,10 +286,10 @@ test('referenceLinks writes the child table the schema annotation names', () => 
   const { columns, children, jsonb } = split(schemaSource, {
     title: 's', year: '2023',
     primaryReference: { permid: 'r-7' },
-    additionalReferences: [{ permid: 'r-9' }, { permid: 'r-7' }],
+    additionalReferences: [{ permid: 'r-9' }, { permid: 'r-15' }],
   }, labelledRefs());
   assert.deepEqual(columns, { reference_id: '7' });
-  assert.deepEqual(children, { additional_schema_refs: [{ reference_id: '9' }, { reference_id: '7' }] });
+  assert.deepEqual(children, { additional_schema_refs: [{ reference_id: '9' }, { reference_id: '15' }] });
   assert.deepEqual(jsonb, { title: 's', year: '2023' });
 });
 

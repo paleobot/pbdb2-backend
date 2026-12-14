@@ -16,11 +16,11 @@ import { readCsv } from './csv-parse.js';
 
 const place = { toponym: { administrativeArea: { admin0: 'US', admin1: 'US-MT' } }, scale: 'outcrop' };
 
-//   COL-1: primary ref 7, repeated among its child rows beside untitled ref 9
+//   COL-1: primary ref 15; child rows citing ref 7 and untitled ref 9
 //   COL-2: primary ref 9, no child rows
 //   COL-3: a removed primary (ref 12), and a removed child row beside ref 7
 const COLLECTION_ROWS = [
-  { id: '101', permid: 'COL-1-00', payload: { name: 'Alpha', location: place }, location: null, reference_id: '7' },
+  { id: '101', permid: 'COL-1-00', payload: { name: 'Alpha', location: place }, location: null, reference_id: '15' },
   { id: '102', permid: 'COL-2-00', payload: { name: 'Beta', location: place }, location: null, reference_id: '9' },
   { id: '103', permid: 'COL-3-00', payload: { name: 'Gamma', location: place }, location: null, reference_id: '12' },
 ];
@@ -31,7 +31,7 @@ const COLLECTION_CHILD_ROWS = [
   { parent: '103', id: '41', reference_id: '12' },
 ];
 const SCHEMA_ROWS = [
-  { id: '4', permid: 'SCH-1-00', payload: { title: 'Leaves', year: '2023' }, reference_id: '7' },
+  { id: '4', permid: 'SCH-1-00', payload: { title: 'Leaves', year: '2023' }, reference_id: '15' },
   { id: '5', permid: 'SCH-2-00', payload: { title: 'Stems', year: '2024' }, reference_id: '9' },
 ];
 const SCHEMA_CHILD_ROWS = [
@@ -43,6 +43,7 @@ const REFS_ROWS = [
   { k: '7', v: 'REF-7-00', l0: 'Fossil leaves', removed: false },
   { k: '9', v: 'REF-9-00', l0: null, removed: false },
   { k: '12', v: 'REF-12-00', l0: 'Withdrawn', removed: true },
+  { k: '15', v: 'REF-15-00', l0: 'Leaf margins', removed: false },
 ];
 // The references route's heads, as its repository reads them.
 const REFERENCE_HEADS = [
@@ -57,6 +58,16 @@ const REFERENCE_HEADS = [
     },
   },
   { permid: 'REF-9-00', payload: { publicationType: 'other', authors: [{ familyName: 'Smith' }], publicationYear: '1990' } },
+  {
+    permid: 'REF-15-00',
+    payload: {
+      publicationType: 'journal article',
+      title: 'Leaf margins',
+      authors: [{ familyName: 'Hall', givenName: 'B' }],
+      publicationYear: '1980',
+      legacyIDs: { oldpbdbID: '150' },
+    },
+  },
 ];
 
 const href = (permid) => `${BASE}/api/v1/references/${permid}`;
@@ -70,6 +81,16 @@ const FULL_7 = {
   href: href('REF-7-00'),
 };
 const FULL_9 = { permid: 'REF-9-00', publicationType: 'other', authors: [{ familyName: 'Smith' }], publicationYear: '1990', href: href('REF-9-00') };
+const FULL_15 = {
+  permid: 'REF-15-00',
+  title: 'Leaf margins',
+  publicationType: 'journal article',
+  authors: [{ familyName: 'Hall', givenName: 'B' }],
+  publicationYear: '1980',
+  legacyIDs: { oldpbdbID: '150' },
+  href: href('REF-15-00'),
+};
+const STUB_15 = { permid: 'REF-15-00', title: 'Leaf margins', href: href('REF-15-00') };
 const STUB_7 = { permid: 'REF-7-00', title: 'Fossil leaves', href: href('REF-7-00') };
 const STUB_9 = { permid: 'REF-9-00', href: href('REF-9-00') };
 
@@ -111,19 +132,19 @@ test('the collections list carries stubs by default, and each include fills only
 
   const plain = (await get(app, '/api/v1/collections')).json();
   assertEnvelope('list', 'Collection', plain);
-  assert.deepEqual(plain.data.map((d) => d.primaryReference), [STUB_7, STUB_9, null]);
+  assert.deepEqual(plain.data.map((d) => d.primaryReference), [STUB_15, STUB_9, null]);
   assert.deepEqual(plain.data.map((d) => d.additionalReferences), [[STUB_7, STUB_9], [], [STUB_7]]);
   assert.equal(fills(pg).length, 0, 'no include, no fill');
 
   const primary = (await get(app, '/api/v1/collections?include=primaryReference')).json();
   assertEnvelope('list', 'Collection', primary);
-  assert.deepEqual(primary.data.map((d) => d.primaryReference), [FULL_7, FULL_9, null]);
+  assert.deepEqual(primary.data.map((d) => d.primaryReference), [FULL_15, FULL_9, null]);
   assert.deepEqual(primary.data.map((d) => d.additionalReferences), [[STUB_7, STUB_9], [], [STUB_7]]);
 
   const additional = (await get(app, '/api/v1/collections?include=additionalReferences')).json();
   assertEnvelope('list', 'Collection', additional);
-  assert.deepEqual(additional.data.map((d) => d.primaryReference), [STUB_7, STUB_9, null]);
-  // Same items, order and length; the repeated primary filled like any other; the removed one still omitted.
+  assert.deepEqual(additional.data.map((d) => d.primaryReference), [STUB_15, STUB_9, null]);
+  // Same items, order and length; the removed one still omitted.
   assert.deepEqual(additional.data.map((d) => d.additionalReferences), [[FULL_7, FULL_9], [], [FULL_7]]);
 });
 
@@ -134,12 +155,13 @@ test('both includes are filled by one read of the page\'s distinct references', 
 
   const both = (await get(app, '/api/v1/collections?include=primaryReference,additionalReferences')).json();
   assertEnvelope('list', 'Collection', both);
-  assert.deepEqual(both.data[0].primaryReference, FULL_7);
+  assert.deepEqual(both.data[0].primaryReference, FULL_15);
   assert.deepEqual(both.data[0].additionalReferences, [FULL_7, FULL_9]);
   assert.equal(fills(pg).length, 1);
   const [fill] = fills(pg);
-  assert.deepEqual([...fill.values[0]].sort(), ['REF-7-00', 'REF-9-00']);
-  assert.equal(fill.values.at(-1), 3, 'limit 2, plus one');
+  // REF-9-00 is COL-1's additional reference and COL-2's primary; read once.
+  assert.deepEqual([...fill.values[0]].sort(), ['REF-15-00', 'REF-7-00', 'REF-9-00']);
+  assert.equal(fill.values.at(-1), 4, 'limit 3, plus one');
 });
 
 test('the collection single read fills the primary by default, and equals the ids read with it', async (t) => {
@@ -149,7 +171,7 @@ test('the collection single read fills the primary by default, and equals the id
   const plain = (await get(app, '/api/v1/collections/COL-1-00')).json();
   const asked = (await get(app, '/api/v1/collections/COL-1-00?include=primaryReference')).json();
   assertEnvelope('single', 'Collection', plain);
-  assert.deepEqual(plain.data.primaryReference, FULL_7);
+  assert.deepEqual(plain.data.primaryReference, FULL_15);
   assert.deepEqual(plain.data.additionalReferences, [STUB_7, STUB_9], 'additional references are opt-in');
   assert.deepEqual(asked.data, plain.data, 'asking for a default changes nothing');
 
@@ -170,16 +192,16 @@ test('schemas: the list fills on request; the single read fills the primary and 
 
   const plain = (await get(app, '/api/v1/schemas')).json();
   assertEnvelope('list', 'Schema', plain);
-  assert.deepEqual(plain.data.map((d) => d.primaryReference), [STUB_7, STUB_9]);
+  assert.deepEqual(plain.data.map((d) => d.primaryReference), [STUB_15, STUB_9]);
 
   const both = (await get(app, '/api/v1/schemas?include=primaryReference,additionalReferences')).json();
   assertEnvelope('list', 'Schema', both);
-  assert.deepEqual(both.data.map((d) => d.primaryReference), [FULL_7, FULL_9]);
+  assert.deepEqual(both.data.map((d) => d.primaryReference), [FULL_15, FULL_9]);
   assert.deepEqual(both.data[0].additionalReferences, [FULL_7, FULL_9]);
 
   const single = (await get(app, '/api/v1/schemas/SCH-1-00')).json();
   assertEnvelope('single', 'Schema', single);
-  assert.deepEqual(single.data.primaryReference, FULL_7);
+  assert.deepEqual(single.data.primaryReference, FULL_15);
   assert.deepEqual(single.data.additionalReferences, [STUB_7, STUB_9]);
   assert.deepEqual(single.data.characters, []);
   const [item] = (await get(app, '/api/v1/schemas?ids=SCH-1-00&include=primaryReference')).json().data;
@@ -244,8 +266,8 @@ test('collections CSV with both includes: | across references, ; across one refe
     (await get(app, '/api/v1/collections?include=primaryReference,additionalReferences', CSV)).body,
   );
   const [alpha, beta, gamma] = records;
-  assert.equal(alpha['primaryReference.authors.familyName'], 'Green|Lee');
-  assert.equal(alpha['primaryReference.legacyIDs.oldpbdbID'], '70');
+  assert.equal(alpha['primaryReference.authors.familyName'], 'Hall');
+  assert.equal(alpha['primaryReference.legacyIDs.oldpbdbID'], '150');
   assert.equal(alpha['additionalReferences.permid'], 'REF-7-00|REF-9-00');
   assert.equal(alpha['additionalReferences.title'], 'Fossil leaves|');
   assert.equal(alpha['additionalReferences.authors.familyName'], 'Green;Lee|Smith');

@@ -22,6 +22,16 @@ const SKIPPED = `
 [2026-09-03T00:00:00.000Z] Migration complete in 9.9s
 `;
 
+// A repeated additional reference (drop-primary-from-additional-refs) is
+// skipped on purpose and counted on the Additional refs line, which is not parsed.
+const REPEATS = `
+  === Migration Summary ===
+  Schemas:    fetched=10, inserted=10, skipped=0
+  Additional refs: inserted=0, repeats=1
+  Characters: fetched=342, inserted=342, orphans=0, skipped=0
+  States:     fetched=1326, inserted=1326, orphans=0, skipped=0
+`;
+
 const ORPHANS = `
   === Migration Summary ===
   Schemas:    fetched=10, inserted=10, skipped=0
@@ -49,6 +59,9 @@ check('skipped run fails', skipped.ok === false);
 check('skipped run names all three groups',
   /schemas=3/.test(skipped.reason) && /characters=168/.test(skipped.reason) && /states=529/.test(skipped.reason),
   skipped.reason);
+
+const repeats = parsePbotSchemasSummary(REPEATS);
+check('repeated additional references do not fail the step', repeats.ok === true, repeats.reason);
 
 const orphans = parsePbotSchemasSummary(ORPHANS);
 check('orphans alone do not fail the step', orphans.ok === true, orphans.reason);

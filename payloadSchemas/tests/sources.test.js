@@ -122,7 +122,7 @@ test('collection in-create: additional references are optional links carrying on
   assert.equal('additionalReferences' in body, false);
   assert.equal(validate(body), true, JSON.stringify(validate.errors));
   assert.equal(validate({ ...body, additionalReferences: [] }), true, JSON.stringify(validate.errors));
-  assert.equal(validate({ ...body, additionalReferences: [{ permid: 'r-2' }, { permid: '1' }] }), true, 'the primary may repeat');
+  assert.equal(validate({ ...body, additionalReferences: [{ permid: 'r-2' }, { permid: 'r-3' }] }), true, JSON.stringify(validate.errors));
   assert.equal(validate({ ...body, additionalReferences: [{ permid: 'r-2', title: 'x' }] }), false);
   assert.ok(validate.errors.some((e) => e.instancePath === '/additionalReferences/0' && e.params?.additionalProperty === 'title'));
   assert.equal(validate({ ...body, additionalReferences: [{ permid: 'r-2', order: '2' }] }), false, 'no order');
@@ -137,7 +137,7 @@ test('collection db declares neither reference field', () => {
   }
 });
 
-test('collection out: a null primary, an empty or repeating set of links, and no null items', () => {
+test('collection out: a null primary, an empty set of links, and no null items', () => {
   const validate = compile('collection', 'out');
   const href = (p) => `/api/v1/references/${p}`;
   const read = (primaryReference, additionalReferences) => ({
@@ -145,7 +145,8 @@ test('collection out: a null primary, an empty or repeating set of links, and no
   });
   const r1 = { permid: 'r-1', title: 'T', href: href('r-1') };
   const r2 = { permid: 'r-2', href: href('r-2') };
-  assert.equal(validate(read(r1, [r1, r2])), true, JSON.stringify(validate.errors));
+  const r3 = { permid: 'r-3', title: 'U', href: href('r-3') };
+  assert.equal(validate(read(r1, [r2, r3])), true, JSON.stringify(validate.errors));
   assert.equal(validate(read(r1, [])), true, 'no additional references');
   assert.equal(validate(read(null, [r2])), true, 'a removed primary');
   assert.equal(validate(read(r1, [null])), false, 'a removed item is omitted, not null');
@@ -599,7 +600,7 @@ test('schema in-create requires a primary reference and a four-digit year', () =
   assert.ok(validate.errors.some((e) => e.params?.missingProperty === 'primaryReference'));
   assert.equal(validate({ ...noPrimary, references: [{ permid: 'r-1', order: '1' }] }), false, 'references[] is gone');
   assert.equal(validate({ ...body, additionalReferences: [] }), true, JSON.stringify(validate.errors));
-  assert.equal(validate({ ...body, additionalReferences: [{ permid: 'r-1' }] }), true, 'the primary may repeat');
+  assert.equal(validate({ ...body, additionalReferences: [{ permid: 'r-2' }] }), true, JSON.stringify(validate.errors));
   assert.equal(validate({ ...body, additionalReferences: [{ permid: 'r-2', order: '2' }] }), false, 'no order');
   assert.ok(validate.errors.some((e) => e.instancePath === '/additionalReferences/0' && e.params?.additionalProperty === 'order'));
   assert.equal(validate({ ...body, primaryReference: { permid: 'r-1', title: 'x' } }), false, 'the label is read-only');
@@ -640,13 +641,13 @@ test('schema patch-guard blocks exactly permid and legacyIDs', () => {
   assert.deepEqual(guard.propertyNames.not.enum, ['permid', 'legacyIDs']);
 });
 
-test('schema out: a repeated primary, a null primary, an empty set, and no order', () => {
+test('schema out: additional references, a null primary, an empty set, and no order', () => {
   const validate = compile('schema', 'out');
   const href = (p) => `/api/v1/references/${p}`;
   const read = (primaryReference, additionalReferences) => ({ ...storedSchema(), permid: 's-1', primaryReference, additionalReferences });
   const r1 = { permid: 'r-1', title: 'T', href: href('r-1') };
   const r2 = { permid: 'r-2', href: href('r-2') };
-  assert.equal(validate(read(r1, [r1])), true, JSON.stringify(validate.errors));
+  assert.equal(validate(read(r1, [r2])), true, JSON.stringify(validate.errors));
   assert.equal(validate(read(r1, [])), true, 'no additional references');
   assert.equal(validate(read(null, [r2])), true, 'a removed primary');
   assert.equal(validate(read(r1, [{ ...r2, order: '2' }])), false, 'no order');

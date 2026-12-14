@@ -181,14 +181,16 @@ Under B the scalar fields can stay strings: the title is found in the related bl
 source describes what is stored instead of `references[]`: `primaryReference`, a link like an
 authority's `reference` (and `null` when removed), and `additionalReferences`, an unordered array
 whose `items` are links (`x-link` on `items`; a removed item is omitted, not `null`). The response
-keeps the field names the API already used. Most collections repeat the primary among their
-additional references, because Classic's `secondary_refs` lists it there, and it is returned as
-stored.
+keeps the field names the API already used. Classic's `secondary_refs` lists most collections'
+primary among their other references. That repeat was returned as stored until
+`drop-primary-from-additional-refs` (2026-12-14) dropped it: the migration skips it, and the database
+refuses a child row citing its parent's primary.
 
 **Schemas (2026-10-16).** `schema-reads-from-payload-schemas` gives the schema source the same two
 properties, on `schemas.reference_id` and `additional_schema_refs`, through the same codecs, and
 deletes `referenceList`. Schemas are now the fourth resource on design A. The one
-`additional_schema_refs` row on localhost repeats its schema's primary, and is returned as stored.
+`additional_schema_refs` row on localhost repeated its schema's primary, from a duplicate PBot
+relationship. `drop-primary-from-additional-refs` dropped it too.
 The committee's answer on the reference model applies to collections and schemas alike, as one
 edit.
 

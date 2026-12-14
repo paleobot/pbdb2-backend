@@ -100,9 +100,8 @@ identification's under `reference.`; either leaves the other as permid and title
 list of objects: one part per reference, joined with `|`, and a reference's own authors joined with
 `;` inside its part. A collection citing R1 (Smith and Jones) and R2 (Lee) has
 `additionalReferences.permid` = `R1|R2` and `additionalReferences.authors.familyName` =
-`Smith;Jones|Lee`. Each reference appears as often as it is stored, so the primary reference, which
-the migrated data usually repeats here, appears in both `primaryReference.*` and
-`additionalReferences.*`.
+`Smith;Jones|Lee`. Each reference appears once. The primary reference is never among them: it is
+only in `primaryReference.*`.
 
 Lists of objects stay aligned: the n-th part of `authors.familyName` and of `authors.givenName` are
 the same author, and a missing value keeps its place (`A||C`).

@@ -140,7 +140,11 @@ const STEPS = [
     env: ['PG'],
     pbotRecords: true,
     inputs: [],
-    writes: ['schemas', 'characters', 'states', 'additional_schema_refs'],
+    // additional_schema_refs is written too, but may legitimately stay empty: PBot's
+    // only additional reference repeats its schema's primary, which is skipped
+    // (drop-primary-from-additional-refs). So, like taxa's cycle_cuts, it is not a
+    // "must grow" table; it is still a first-written table, empty at preflight.
+    writes: ['schemas', 'characters', 'states'],
     firstWriterOf: ['schemas', 'characters', 'states', 'additional_schema_refs'],
     // The pbotID-coverage predicates are borrowed from pbot-persons' and
     // pbot-refs' postconditions. They are the primary guard against this step's
