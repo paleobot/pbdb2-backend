@@ -308,7 +308,8 @@ test('include=reference fills the reference with its references-route record', a
   t.after(() => app.close());
   const get = async (url) => (await app.inject({ method: 'GET', url })).json();
 
-  const target = (await get(`/api/v1/references/${ref.permid}`)).data;
+  // A filled reference is the references list record (the single read adds citedBy).
+  const target = (await get(`/api/v1/references?ids=${ref.permid}`)).data[0];
   const href = `${BASE}/api/v1/references/${ref.permid}`;
 
   // The list: the stub by default, the full record on request.
@@ -382,7 +383,7 @@ test('collection reference includes fill with the references-route record', asyn
   t.after(() => app.close());
   const get = async (url) => (await app.inject({ method: 'GET', url })).json();
   const href = (permid) => `${BASE}/api/v1/references/${permid}`;
-  const target = async (ref) => ({ ...(await get(`/api/v1/references/${ref.permid}`)).data, href: href(ref.permid) });
+  const target = async (ref) => ({ ...(await get(`/api/v1/references?ids=${ref.permid}`)).data[0], href: href(ref.permid) });
   const [fullPrimary, fullOther, fullAnother] = [await target(primary), await target(other), await target(another)];
   const stub = (ref, n) => ({ permid: ref.permid, title: `Included reference ${n}`, href: href(ref.permid) });
 
@@ -423,7 +424,7 @@ test('schema reference includes: the list on request, the single read by default
   const app = build({ pg: ctx.pool });
   t.after(() => app.close());
   const get = async (url) => (await app.inject({ method: 'GET', url })).json();
-  const full = async (ref) => ({ ...(await get(`/api/v1/references/${ref.permid}`)).data, href: `${BASE}/api/v1/references/${ref.permid}` });
+  const full = async (ref) => ({ ...(await get(`/api/v1/references?ids=${ref.permid}`)).data[0], href: `${BASE}/api/v1/references/${ref.permid}` });
 
   const [listed] = (await get(`/api/v1/schemas?ids=${schema.permid}&include=primaryReference,additionalReferences`)).data;
   assertSchemaContract(listed);
@@ -504,7 +505,9 @@ test('reference routes honour the out contract over real PostgreSQL', async (t) 
 
   const single = (await app.inject({ method: 'GET', url: `/api/v1/references/${titled.permid}` })).json().data;
   assertReferenceContract(single);
-  assert.deepEqual(single, { permid: titled.permid, ...titledPayload });
+  const { citedBy, ...stored } = single;
+  assert.deepEqual(stored, { permid: titled.permid, ...titledPayload });
+  assert.deepEqual(Object.values(citedBy).map((relation) => relation.count), [0, 0, 0, 0]);
 
   const list = (await app.inject({ method: 'GET', url: `/api/v1/references?ids=${titled.permid},${untitled.permid}` })).json().data;
   assert.equal(list.length, 2);

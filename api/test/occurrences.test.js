@@ -331,9 +331,9 @@ test('reference matches the root or the winner, by one bound permid, inside the 
   assert.match(
     page,
     new RegExp(
-      String.raw`AND o\.id IN \(SELECT id FROM occurrences WHERE reference_id = ${ref} UNION ` +
-        String.raw`SELECT c\.id FROM identifications cw JOIN occurrences c ON c\.winning_identification_id = cw\.id ` +
-        String.raw`WHERE cw\.reference_id = ${ref}\) ORDER BY o\.permid_no`,
+      String.raw`AND o\.id IN \(SELECT id FROM occurrences WHERE reference_id = ${ref} UNION ALL ` +
+        String.raw`SELECT id FROM occurrences WHERE winning_identification_reference_id = ${ref} ` +
+        String.raw`AND reference_id <> winning_identification_reference_id\) ORDER BY o\.permid_no`,
     ),
   );
   assert.deepEqual(read.values, ['COL-1-00', 'REF-7-00', 11]);

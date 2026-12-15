@@ -419,6 +419,13 @@ function referencesPg() {
     calls,
     query: async (text, values) => {
       calls.push({ text, values });
+      // `citedBy` counts: three authorities cite ref-1, nothing else cites anything.
+      if (text.startsWith('SELECT id, permid FROM refs')) {
+        return { rows: REFERENCE_ROWS.filter((r) => values[0].includes(r.permid)).map((r, i) => ({ id: String(i + 1), permid: r.permid })) };
+      }
+      if (text.includes('count(*)')) {
+        return { rows: text.includes('FROM authorities a') && values[0].includes('1') ? [{ rid: '1', n: '3' }] : [] };
+      }
       if (text.includes('WHERE permid = $1')) return { rows: REFERENCE_ROWS.filter((r) => r.permid === values[0]) };
       if (text.includes('permid = ANY')) {
         const wanted = new Set(values[0]);
@@ -429,18 +436,37 @@ function referencesPg() {
   };
 }
 
-test('reference single read is the stored payload with permid, in one query', async (t) => {
+test('reference single read is the stored payload with permid, then citedBy, in six queries', async (t) => {
   const pg = referencesPg();
   const app = build({ pg });
   t.after(() => app.close());
 
   const { data } = (await app.inject({ method: 'GET', url: '/api/v1/references/ref-1' })).json();
   assertReferenceContract(data);
-  assert.deepEqual(data, { permid: 'ref-1', ...REFERENCE_ROWS[0].payload });
+  const href = (group) => `${BASE}/api/v1/${group}?reference=ref-1`;
+  assert.deepEqual(data, {
+    permid: 'ref-1',
+    ...REFERENCE_ROWS[0].payload,
+    citedBy: {
+      authorities: { count: 3, href: href('authorities') },
+      collections: { count: 0, href: href('collections') },
+      occurrences: { count: 0, href: href('occurrences') },
+      schemas: { count: 0, href: href('schemas') },
+    },
+  });
+  assert.deepEqual(Object.keys(data.citedBy), ['authorities', 'collections', 'occurrences', 'schemas']);
+  assert.deepEqual(Object.keys(data.citedBy.occurrences), ['count', 'href']);
 
-  // The source declares no codecs and no child tables: no lookup, no child query.
-  assert.equal(pg.calls.length, 1);
+  // The source declares no codecs and no child tables: no codec lookup, no child
+  // query. Then citedBy, the single read's default: the reference's id, and one
+  // count query per relation.
+  assert.equal(pg.calls.length, 6);
   assert.match(pg.calls[0].text, /^SELECT permid, "reference" AS payload FROM "refs" WHERE permid = \$1/);
+  assert.deepEqual(pg.calls[1].values, [['ref-1']]);
+  for (const [i, table] of ['authorities', 'collections', 'occurrences', 'schemas'].entries()) {
+    assert.match(pg.calls[i + 2].text, new RegExp(`FROM ${table} `));
+    assert.deepEqual(pg.calls[i + 2].values, [['1']]);
+  }
 });
 
 test('reference list honours the contract: titled, untitled, two publication types', async (t) => {
@@ -654,7 +680,7 @@ test('schema stub reads honour the contract (no DB configured)', async (t) => {
 const SOURCES_BY_ROUTE = [
   { route: 'authorities', id: 'aut-1', source: authoritySource, label: 'citation', pg: fakePg },
   { route: 'collections', id: 'col-1', source: collectionSource, label: 'name', pg: collectionsPg, appended: ['occurrences'] },
-  { route: 'references', id: 'ref-1', source: referenceSource, label: 'title', pg: referencesPg },
+  { route: 'references', id: 'ref-1', source: referenceSource, label: 'title', pg: referencesPg, single: ['citedBy'] },
   { route: 'schemas', id: 'sch-1', source: schemaSource, label: 'title', pg: schemasPg },
 ];
 
@@ -675,7 +701,9 @@ for (const entry of SOURCES_BY_ROUTE) {
     assert.equal(Object.keys(entry.source.properties).at(-1), 'legacyIDs');
     const single = (await app.inject({ method: 'GET', url: `/api/v1/${entry.route}/${entry.id}` })).json().data;
     const appended = entry.appended ?? [];
-    assertFieldOrder(single, entry, entry.route === 'schemas' ? [...appended, 'characters'] : appended);
+    // A single read appends its defaults too: the schema tree, a reference's citedBy.
+    const singleOnly = entry.route === 'schemas' ? ['characters'] : (entry.single ?? []);
+    assertFieldOrder(single, entry, [...appended, ...singleOnly]);
     const [item] = (await app.inject({ method: 'GET', url: `/api/v1/${entry.route}?ids=${entry.id}` })).json().data;
     assertFieldOrder(item, entry, appended);
   });

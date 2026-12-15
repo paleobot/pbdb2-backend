@@ -201,3 +201,22 @@ test('an include that does not flatten is still refused in CSV', async (t) => {
   assert.equal(res.statusCode, 400);
   assert.equal(res.json().error.message, '`include=containingTaxa` is not available as text/csv');
 });
+
+test('a filled reference carries no citedBy, in JSON or CSV, and no count query runs', async (t) => {
+  const pg = fakePg();
+  const app = build({ pg });
+  t.after(() => app.close());
+
+  const single = (await app.inject({ method: 'GET', url: '/api/v1/authorities/AUT-1-00' })).json();
+  const list = (await app.inject({ method: 'GET', url: '/api/v1/authorities?include=reference' })).json();
+  for (const reference of [single.data.reference, ...list.data.map((record) => record.reference)]) {
+    assert.equal('citedBy' in (reference ?? {}), false);
+  }
+  const csv = await app.inject({
+    method: 'GET',
+    url: '/api/v1/authorities?include=reference',
+    headers: { accept: 'text/csv' },
+  });
+  assert.equal(readCsv(csv.body).header.some((column) => column.includes('citedBy')), false);
+  assert.equal(pg.calls.some((c) => c.text.includes('count(*)')), false);
+});

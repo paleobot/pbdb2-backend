@@ -3515,7 +3515,10 @@ $fn$;
 -- identification is simply not a candidate.
 --
 -- identification is the winner's name block (genus..subspecies with resolutions),
--- copied so list reads need no join. plant_organs is NOT the winner's alone: it is
+-- copied so list reads need no join. winning_identification_reference_id is the
+-- winner's reference, copied for the same reason: the API's `reference` filter and a
+-- reference's `citedBy` counts match an occurrence by its root's reference_id OR its
+-- winner's, and the winner's would otherwise need a join through identifications. plant_organs is NOT the winner's alone: it is
 -- the organs of the highest-ranked identification that has any, since a
 -- reidentification silent about the organs should not erase them.
 -- ============================================================================
@@ -3529,6 +3532,7 @@ CREATE TABLE occurrences (
     identification jsonb NOT NULL, -- the winner's name block
     plant_organs text[], -- see above; NULL when no identification has any
     winning_identification_id bigint REFERENCES identifications("id") NOT NULL,
+    winning_identification_reference_id bigint REFERENCES refs("id") NOT NULL, -- the winner's; reference_id is the root's
     oldpbdb_occurrence_no integer, -- the root's. For migration; can be dropped after.
     removed boolean,
     created_at timestamptz DEFAULT NOW(), -- the root lineage's first-entry time
@@ -3543,13 +3547,24 @@ CREATE INDEX occurrences_taxon_idx          ON occurrences (taxon_permid);
 CREATE INDEX occurrences_collection_idx     ON occurrences (collection_id);
 CREATE INDEX occurrences_reference_idx      ON occurrences (reference_id);
 CREATE INDEX occurrences_winning_ident_idx  ON occurrences (winning_identification_id);
+CREATE INDEX occurrences_winning_ident_reference_idx ON occurrences (winning_identification_reference_id);
+-- Only the occurrences whose winner cites another reference than their root (about
+-- 32,000 of 2 million): the API counts and filters an occurrence by its root's
+-- reference_id OR, through this index, its winner's, so neither side reads the
+-- other's rows (7-40 ms a page of 1,000 references, against 41-121 ms through the
+-- full index above).
+CREATE INDEX occurrences_winning_identification_reference_idx
+    ON occurrences (winning_identification_reference_id)
+    WHERE reference_id <> winning_identification_reference_id;
 CREATE INDEX occurrences_oldpbdb_occurrence_idx ON occurrences (oldpbdb_occurrence_no);
 
 -- derive_occurrences(seed): the rows `occurrences` should hold. seed restricts the
 -- occurrences derived (by occurrence permid); an identification group depends on
 -- no other, so unlike derive_taxa()'s seed this one limits the work, not only the
 -- output. Reads current versions for candidates and every version for lineages.
-CREATE OR REPLACE FUNCTION derive_occurrences(seed text[] DEFAULT NULL)
+-- Dropped first: CREATE OR REPLACE cannot change a function's result columns.
+DROP FUNCTION IF EXISTS derive_occurrences(text[]);
+CREATE FUNCTION derive_occurrences(seed text[] DEFAULT NULL)
 RETURNS TABLE (
     permid text,
     collection_id bigint,
@@ -3558,6 +3573,7 @@ RETURNS TABLE (
     identification jsonb,
     plant_organs text[],
     winning_identification_id bigint,
+    winning_identification_reference_id bigint,
     oldpbdb_occurrence_no integer,
     created_at timestamptz
 ) LANGUAGE sql STABLE AS $fn$
@@ -3578,7 +3594,7 @@ RETURNS TABLE (
           AND (seed IS NULL OR i.permid = ANY (seed))
     ),
     cand AS MATERIALIZED (
-        SELECT i.id, i.occurrence_permid, i.taxon_permid, i.identification AS payload,
+        SELECT i.id, i.occurrence_permid, i.taxon_permid, i.reference_id, i.identification AS payload,
                row_number() OVER (
                    PARTITION BY i.occurrence_permid
                    ORDER BY NULLIF(r.reference->>'publicationYear', '')::int DESC NULLS LAST,
@@ -3607,6 +3623,7 @@ RETURNS TABLE (
            COALESCE(w.payload->'identification', '{}'::jsonb),
            o.plant_organs,
            w.id,
+           w.reference_id,
            ro.oldpbdb_occurrence_no,
            l.first_at
     FROM roots ro
@@ -3620,8 +3637,16 @@ $fn$;
 -- rows no longer derived -- ON CONFLICT alone never removes anything, which is the
 -- bug the earlier rebuild_* functions once had. Returns the rows changed (upserted
 -- or deleted).
+--
+-- Nested loops are off for the call. derive_occurrences() picks roots by
+-- occurrence_permid = permid, which compares two columns that no statistic covers, so
+-- the planner takes 2M roots for ~10K (0.5%). On that estimate Aurora's PG 18 has
+-- chosen a nested loop that did not finish in 31 min (twice: the first load, and a
+-- no-op rebuild once autoanalyze re-sampled identifications); hash joins take 35-90 s.
+-- A full rebuild reads every occurrence, so a nested loop is never the right plan.
+-- The setting is restored when the function returns.
 CREATE OR REPLACE FUNCTION rebuild_occurrences()
-RETURNS integer LANGUAGE plpgsql AS $fn$
+RETURNS integer LANGUAGE plpgsql SET enable_nestloop = off AS $fn$
 DECLARE
     changed integer := 0;
     deleted integer := 0;
@@ -3631,9 +3656,11 @@ BEGIN
     CREATE UNIQUE INDEX ON _rebuild_occurrences_src (permid);
 
     INSERT INTO occurrences (permid, collection_id, reference_id, taxon_permid, identification,
-        plant_organs, winning_identification_id, oldpbdb_occurrence_no, created_at)
+        plant_organs, winning_identification_id, winning_identification_reference_id,
+        oldpbdb_occurrence_no, created_at)
     SELECT permid, collection_id, reference_id, taxon_permid, identification,
-        plant_organs, winning_identification_id, oldpbdb_occurrence_no, created_at
+        plant_organs, winning_identification_id, winning_identification_reference_id,
+        oldpbdb_occurrence_no, created_at
     FROM _rebuild_occurrences_src
     ON CONFLICT (permid) DO UPDATE SET
         collection_id             = EXCLUDED.collection_id,
@@ -3642,6 +3669,7 @@ BEGIN
         identification            = EXCLUDED.identification,
         plant_organs              = EXCLUDED.plant_organs,
         winning_identification_id = EXCLUDED.winning_identification_id,
+        winning_identification_reference_id = EXCLUDED.winning_identification_reference_id,
         oldpbdb_occurrence_no     = EXCLUDED.oldpbdb_occurrence_no,
         created_at                = EXCLUDED.created_at
     WHERE occurrences.collection_id             IS DISTINCT FROM EXCLUDED.collection_id
@@ -3650,6 +3678,7 @@ BEGIN
        OR occurrences.identification            IS DISTINCT FROM EXCLUDED.identification
        OR occurrences.plant_organs              IS DISTINCT FROM EXCLUDED.plant_organs
        OR occurrences.winning_identification_id IS DISTINCT FROM EXCLUDED.winning_identification_id
+       OR occurrences.winning_identification_reference_id IS DISTINCT FROM EXCLUDED.winning_identification_reference_id
        OR occurrences.oldpbdb_occurrence_no     IS DISTINCT FROM EXCLUDED.oldpbdb_occurrence_no
        OR occurrences.created_at                IS DISTINCT FROM EXCLUDED.created_at;
     GET DIAGNOSTICS changed = ROW_COUNT;

@@ -64,7 +64,7 @@ test('a list documents its filters and bounds', () => {
   const params = Object.fromEntries(doc.paths['/api/v1/references'].get.parameters.map((p) => [p.name, p]));
   assert.deepEqual(Object.keys(params), [
     'ids', 'limit', 'cursor', 'publicationType', 'doi', 'title', 'authors', 'firstAuthor', 'publicationYear',
-    'journalTitle', 'seriesTitle', 'bookTitle', 'publisher', 'publicationCity', 'bookType',
+    'journalTitle', 'seriesTitle', 'bookTitle', 'publisher', 'publicationCity', 'bookType', 'include',
   ]);
   assert.deepEqual(params.publicationType.schema.enum, referenceSource.properties.publicationType.enum);
   assert.equal(params.limit.schema.type, 'integer');
@@ -93,9 +93,14 @@ test('an include is documented as a comma-separated array of its names, on the l
   for (const params of [list, single]) assert.match(description(params), /classification/);
   assert.doesNotMatch(description(list), /always includes/);
 
-  // A resource that declares no includes documents no `include`.
-  assert.equal(doc.paths['/api/v1/references'].get.parameters.some((p) => p.name === 'include'), false);
-  assert.equal(doc.paths['/api/v1/references/{permid}'].get.parameters?.some((p) => p.name === 'include') ?? false, false);
+  // References declare one include their read builds itself, a single-read default.
+  const references = doc.paths['/api/v1/references'].get.parameters;
+  const reference = doc.paths['/api/v1/references/{permid}'].get.parameters;
+  for (const params of [references, reference]) {
+    assert.deepEqual(params.find((p) => p.name === 'include').schema.items.enum, ['citedBy']);
+  }
+  assert.match(description(reference), /always includes `citedBy`/);
+  assert.doesNotMatch(description(references), /always includes/);
 });
 
 test('collections and schemas document the reference includes, the primary a default on the single read only', () => {
@@ -350,10 +355,12 @@ test('a field the response schema does not declare reaches the body unchanged', 
   // one: a serializer built from the schema would drop the first and coerce the
   // second. The body must carry both as the handler built them.
   const payload = { publicationType: 'other', publicationYear: 1998, undeclared: { kept: [1, null, '2'] } };
-  const pg = { query: async () => ({ rows: [{ permid: 'ref-1', payload }] }) };
+  // The single read's `citedBy` counts (no row: nothing cites it) are not under test.
+  const pg = { query: async (text) => ({ rows: text.includes('count(*)') ? [] : [{ permid: 'ref-1', payload }] }) };
   const withPg = build({ pg });
   t.after(() => withPg.close());
 
-  const { data } = (await withPg.inject({ method: 'GET', url: '/api/v1/references/ref-1' })).json();
+  const { data: { citedBy, ...data } } = (await withPg.inject({ method: 'GET', url: '/api/v1/references/ref-1' })).json();
   assert.deepEqual(data, { permid: 'ref-1', ...payload });
+  assert.equal(citedBy.occurrences.count, 0);
 });

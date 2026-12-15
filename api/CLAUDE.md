@@ -179,7 +179,10 @@ docs/                   design notes (e.g. response-envelope rationale)
   and `childFk`: `via` is the row's column and each of `children` (checked at
   build against the descriptor's `children`) a child table with a column of that
   name, matched as `id IN (… UNION …)` against the reference's head row. Indexes
-  on `reference_id` back it (`db/02-core.sql`).
+  on `reference_id` back it (`db/02-core.sql`). On occurrences it reads the cache's
+  `winning_identification_reference_id` (the winner's reference, kept by
+  `rebuild_occurrences()`), on the rows where it differs from `reference_id`, which
+  is what a partial index holds.
 - **Reads through a payload source:** a descriptor naming a `source` (from
   `payloadSchemas/`) is read with `merge()` and one codec-context query per
   page, plus one query per child table the descriptor lists in `children`
@@ -198,6 +201,20 @@ docs/                   design notes (e.g. response-envelope rationale)
   - it is published read-only on `Collection`, where it is not required;
   - the CSV gets `occurrences.count` from the descriptor's `exportSource`; the
     payload source is unchanged.
+  The second is a reference's `citedBy` (`authorities`, `collections`,
+  `occurrences`, `schemas`, each `{ count, href }`), an include the references read
+  builds itself (no `link`), on the single read by default:
+  - the references read (`lib/target-reads.js`, `withCitedBy`) counts only when the
+    read's include set has `citedBy` (always on `readHead`): one lookup of the page's
+    reference ids, then one query per relation (`lib/reference-citations.js`), each
+    the `reference` filter's rule, so `count` is what `href` lists;
+  - a reference filled by another route's include never carries it (fills ask for
+    no target include), and `ReferenceLink` leaves out a target's own non-link
+    include fields;
+  - in CSV, `exportSourceFor()` (`lib/link-includes.js`) drops a non-link include's
+    field from the export source unless the include is asked for, so
+    `citedBy.<group>.count` columns appear only with `include=citedBy`;
+  - stubs are given the read's include set (`stub(permid, includes)`).
   Every version-chained
   resource reads this way (`authorities`, `collections`, `references`,
   `schemas`): the generic repository refuses a descriptor with no `source`. A

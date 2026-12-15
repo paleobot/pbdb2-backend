@@ -60,7 +60,7 @@ test('the declared parameters are accepted and any other is a 400 naming it', as
     '/api/v1/references?colour=blue&size=2',
     'Unrecognized query parameters: `colour`, `size`. This resource accepts `ids`, `limit`, `cursor`, `publicationType`, `doi`, `title`, ' +
       '`authors`, `firstAuthor`, `publicationYear`, `journalTitle`, `seriesTitle`, `bookTitle`, `publisher`, ' +
-      '`publicationCity`, `bookType`',
+      '`publicationCity`, `bookType`, `include`',
   );
 });
 
@@ -137,15 +137,13 @@ test('the old messages survive the move to schema validation', async () => {
 });
 
 test('a single read with no includes takes no query parameters; one with includes takes only include', async () => {
-  for (const group of ['references', 'specimens']) {
-    await badRequest(
-      `/api/v1/${group}/x?bogus=1`,
-      'Unrecognized query parameter: `bogus`. This resource accepts no query parameters',
-    );
-  }
+  await badRequest(
+    '/api/v1/specimens/x?bogus=1',
+    'Unrecognized query parameter: `bogus`. This resource accepts no query parameters',
+  );
   // These declare includes, so their single reads accept `include` and nothing else
   // (the schemas aggregate included).
-  for (const group of ['taxa', 'authorities', 'collections', 'schemas']) {
+  for (const group of ['taxa', 'authorities', 'collections', 'schemas', 'references']) {
     await badRequest(
       `/api/v1/${group}/x?bogus=1`,
       'Unrecognized query parameter: `bogus`. This resource accepts `include`',
@@ -154,10 +152,10 @@ test('a single read with no includes takes no query parameters; one with include
 });
 
 test('a resource that declares no includes rejects include as unrecognized', async () => {
-  const message = await badRequest('/api/v1/references?include=primaryReference');
-  assert.match(message, /^Unrecognized query parameter: `include`\. This resource accepts `ids`, `limit`, `cursor`, /);
+  const message = await badRequest('/api/v1/specimens?include=primaryReference');
+  assert.match(message, /^Unrecognized query parameter: `include`\. This resource accepts `ids`, `limit`, `cursor`/);
   await badRequest(
-    '/api/v1/references/x?include=primaryReference',
+    '/api/v1/specimens/x?include=primaryReference',
     'Unrecognized query parameter: `include`. This resource accepts no query parameters',
   );
 });

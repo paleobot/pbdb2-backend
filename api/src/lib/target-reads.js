@@ -20,6 +20,7 @@ import { descriptorFor } from './resource-tables.js';
 import { withLinkIncludes } from './link-includes.js';
 import { groupBase, hydrateChainHrefs, hydrateLinkHrefs, hydrateSourceLinks } from './link-hydration.js';
 import { countOccurrencesByCollection } from './occurrence-repository.js';
+import { CITED_BY_RELATIONS, countCitations } from './reference-citations.js';
 
 /**
  * @typedef {import('./link-includes.js').TargetRead} TargetRead
@@ -27,12 +28,36 @@ import { countOccurrencesByCollection } from './occurrence-repository.js';
 
 /** Each group's read, given the Fastify instance and the group's own prefix. */
 const BUILDERS = {
+  /**
+   * A reference carries `citedBy` when its read's include set has it: by default on
+   * the single read, never when another resource's include fills it (their reads
+   * ask for no target include). The counts are read by the repository wrapper, four
+   * queries per read (add-reference-reverse-relations, D2), and each `href` is added
+   * by `hydrate`, so each relation is `{ count, href }`.
+   */
   references(fastify, prefix) {
     const { source } = descriptorFor('references');
-    return {
-      repository: repositoryForResource(fastify, 'references'),
-      hydrate: (record) => hydrateSourceLinks(record, source, prefix, fastify.publicBaseUrl),
+    const repository = withCitedBy(
+      repositoryForResource(fastify, 'references'),
+      fastify.hasDecorator('pg') ? fastify.pg : undefined,
+    );
+    const hydrate = (record) => {
+      hydrateSourceLinks(record, source, prefix, fastify.publicBaseUrl);
+      if (record?.citedBy) {
+        const reference = encodeURIComponent(record.permid);
+        record.citedBy = Object.fromEntries(
+          CITED_BY_RELATIONS.map((group) => [
+            group,
+            {
+              count: record.citedBy[group]?.count ?? 0,
+              href: `${fastify.publicBaseUrl}${groupBase(prefix, group)}?reference=${reference}`,
+            },
+          ]),
+        );
+      }
+      return record;
     };
+    return { repository, hydrate };
   },
 
   /**
@@ -126,6 +151,34 @@ function withOccurrenceCounts(repository, pg) {
     async readHeads(criteria) {
       const page = await repository.readHeads(criteria);
       await attach(page.records);
+      return page;
+    },
+    async readHead(permid, opts) {
+      const record = await repository.readHead(permid, opts);
+      if (record) await attach([record]);
+      return record;
+    },
+  };
+}
+
+/**
+ * Set `record.citedBy = { <group>: { count } }` on every record a read returns
+ * whose include set has `citedBy` (a `readHead` always: it is its default), from
+ * four count queries per read. Without it no count query runs.
+ */
+function withCitedBy(repository, pg) {
+  if (!repository) return repository;
+  async function attach(records) {
+    const counts = await countCitations(pg, records.map((record) => record.permid));
+    for (const record of records) {
+      const of = counts.get(record.permid);
+      record.citedBy = Object.fromEntries(CITED_BY_RELATIONS.map((group) => [group, { count: of[group] }]));
+    }
+  }
+  return {
+    async readHeads(criteria) {
+      const page = await repository.readHeads(criteria);
+      if (criteria?.includes?.has('citedBy')) await attach(page.records);
       return page;
     },
     async readHead(permid, opts) {

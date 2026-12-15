@@ -81,18 +81,20 @@ const COLLECTION_ID_SQL = '(SELECT id FROM collections WHERE permid = $n AND suc
 
 /**
  * The occurrences citing the reference a `REF` permid names (its head row, removed or
- * not): recorded in it (the root's `reference_id`, on the cache row) or named by a
- * winning identification that cites it. A UNION of index lookups: 33 ms for the
- * most-cited reference, against 380 ms for `reference_id = … OR EXISTS (winner …)`,
- * which walks the cache in key order (add-reference-filters, design.md D4). A
- * superseded identification's reference does not count: the record does not show it.
+ * not): recorded in it (the root's `reference_id`) or currently named from it (the
+ * cache's `winning_identification_reference_id`). The second lookup is restricted to
+ * the rows where the two differ, which is what the partial index
+ * `occurrences_winning_identification_reference_idx` holds, so neither side reads the
+ * other's rows and no occurrence is found twice (add-reference-reverse-relations,
+ * design.md D3). A superseded identification's reference does not count: the record
+ * does not show it.
  */
 const CITES_REFERENCE_SQL =
   'o.id IN (' +
   'SELECT id FROM occurrences WHERE reference_id = $r' +
-  ' UNION ' +
-  'SELECT c.id FROM identifications cw JOIN occurrences c ON c.winning_identification_id = cw.id' +
-  ' WHERE cw.reference_id = $r)';
+  ' UNION ALL ' +
+  'SELECT id FROM occurrences WHERE winning_identification_reference_id = $r' +
+  ' AND reference_id <> winning_identification_reference_id)';
 const REFERENCE_ID_SQL = '(SELECT id FROM refs WHERE permid = $n AND succeeded_by_id IS NULL)';
 
 /** A rank object with its keys in schema order (`resolution`, `name`); JSONB sorts them otherwise. */

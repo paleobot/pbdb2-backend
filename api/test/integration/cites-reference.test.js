@@ -16,6 +16,9 @@ import { readCsv } from '../csv-parse.js';
  * winner's. The occurrences cache is built by the backend's own `rebuild_occurrences()`, so
  * which identification wins is the database's rule (the latest publication year).
  *
+ * A reference's `citedBy` (add-reference-reverse-relations) is checked here too, on
+ * the same fixtures: each count is the number of records its `href` lists.
+ *
  * Skips cleanly, never fails, when no database is reachable.
  */
 
@@ -80,6 +83,9 @@ before(async () => {
   for (const [key, referenceId] of [['a1', rP.id], ['a2', rP.id], ['a3', rQ.id]]) {
     f[key] = (await insertAuthority(pool, { permid: await mintPermid(pool, 'AUT'), personId, referenceId })).permid;
   }
+  // A removed collection and a removed authority cite rP: no list shows them, no count counts them.
+  await insertCollection(pool, { permid: await mintPermid(pool, 'COL'), personId, referenceId: rP.id, removed: true });
+  await insertAuthority(pool, { permid: await mintPermid(pool, 'AUT'), personId, referenceId: rP.id, removed: true });
 
   // Occurrences, all in collection X except O4 (in Z):
   //   O1: recorded in rP, never reidentified (both fields cite rP);
@@ -188,4 +194,54 @@ test('occurrences CSV: a filtered export has the JSON list\'s rows', async (t) =
   const res = await app.inject({ method: 'GET', url: `/api/v1/occurrences?reference=${f.rA}`, headers: { accept: 'text/csv' } });
   assert.equal(res.statusCode, 200);
   assert.deepEqual(readCsv(res.body).records.map((r) => r.permid), [f.o2, f.o3]);
+});
+
+const RELATIONS = ['authorities', 'collections', 'occurrences', 'schemas'];
+
+test('citedBy: each count is the number of records its href lists', async (t) => {
+  if (!db.available) return t.skip(db.reason);
+  const expected = {
+    rP: [2, 1, 4, 1], // two live authorities, X, O1-O4 (O1 once), S1
+    rA: [0, 2, 2, 1], // X (additional) and Y, O2 and O3 by their winners, S2 (additional)
+    rQ: [1, 2, 0, 1],
+    rS: [0, 0, 0, 0], // cited only by a superseded identification
+    rNone: [0, 0, 0, 0],
+    rV: [0, 2, 0, 0], // through its new version's head
+  };
+  for (const [key, counts] of Object.entries(expected)) {
+    const res = await app.inject({ method: 'GET', url: `/api/v1/references/${f[key]}` });
+    assert.equal(res.statusCode, 200, key);
+    const { citedBy } = res.json().data;
+    assert.deepEqual(Object.keys(citedBy), RELATIONS, key);
+    assert.deepEqual(RELATIONS.map((group) => citedBy[group].count), counts, key);
+    for (const group of RELATIONS) {
+      const href = new URL(citedBy[group].href);
+      assert.equal(href.pathname + href.search, `/api/v1/${group}?reference=${f[key]}`, `${key} ${group}`);
+      assert.equal((await reach(group, href.search.slice(1), 1)).length, citedBy[group].count, `${key} ${group}`);
+    }
+  }
+});
+
+test('citedBy: a list asked for it carries the single reads\' counts; a filled reference has none', async (t) => {
+  if (!db.available) return t.skip(db.reason);
+  const keys = ['rP', 'rA', 'rNone'];
+  const ids = keys.map((key) => f[key]).join(',');
+  const listed = (await app.inject({ method: 'GET', url: `/api/v1/references?ids=${ids}&include=citedBy` })).json().data;
+  for (const record of listed) {
+    const single = (await app.inject({ method: 'GET', url: `/api/v1/references/${record.permid}` })).json().data;
+    assert.deepEqual(record, single);
+  }
+  const plain = (await app.inject({ method: 'GET', url: `/api/v1/references?ids=${ids}` })).json().data;
+  assert.equal(plain.some((record) => 'citedBy' in record), false);
+
+  const authority = (await app.inject({ method: 'GET', url: `/api/v1/authorities/${f.a1}` })).json().data;
+  assert.equal(authority.reference.permid, f.rP);
+  assert.equal('title' in authority.reference, true, 'filled');
+  assert.equal('citedBy' in authority.reference, false);
+
+  const csv = await app.inject({
+    method: 'GET', url: `/api/v1/references?ids=${ids}&include=citedBy`, headers: { accept: 'text/csv' },
+  });
+  const rows = Object.fromEntries(readCsv(csv.body).records.map((r) => [r.permid, r]));
+  assert.deepEqual(RELATIONS.map((group) => rows[f.rP][`citedBy.${group}.count`]), ['2', '1', '4', '1']);
 });

@@ -225,7 +225,20 @@ Two rules on stubs keep that change additive, so clients that ignore includes ar
    included fields from `x-link.target` and the target's `out`.
 
 Reverse relations (a collection's specimens) have no field in the payload, so these rules don't
-reach them; see the backlog entry.
+reach them; see the backlog entry. Two are built:
+
+- **A collection's `occurrences`** (2026-12-10): `{ count, href }`, last on every collection,
+  always present. The occurrences are the collection's contents.
+- **A reference's `citedBy`** (2026-12-14, `add-reference-reverse-relations`): one field holding
+  `authorities`, `collections`, `occurrences` and `schemas`, each `{ count, href }`, added by
+  `include=citedBy`. It is on the single read by default and on a list only when asked, never on a
+  reference filled into another record. Each `href` is the list's `reference` filter, and each
+  `count` is how many records that list holds: an occurrence counts once for its own reference
+  or its current identification's, a collection or schema for its primary or an additional one.
+  Unlike a collection's occurrences, what cites a reference is a reverse index over the rest of
+  the database, which most callers reading a reference do not want, so it is opt-in (as Classic's
+  `refs show=counts` is). Its stubs are grouped under one named field so that the include follows
+  the naming rule; `include=citedBy.occurrences` would later fill one relation with its records.
 
 ---
 

@@ -426,8 +426,9 @@ Decided:
   with `|` and `;`). An include that doesn't fit is a 400 in CSV. `containingTaxa` is one for now:
   the chain is a recursive object, not an array. If it is ever added, the consistent form is
   the chain as an array of root-ward permids; fixed rank columns would depart from the model.
-- **Reverse relations:** collection → occurrences is done as `{ count, href }` (below); includes are
-  still open.
+- **Reverse relations:** collection → occurrences is done as `{ count, href }` (below), and a
+  reference's citing records as the `citedBy` include (update of 2026-12-14, the second one,
+  below); includes of the related records are still open.
 
 *Reasoning:* discussion of 2026-10-06, recorded in `api/docs/response-contracts.md` §4; discussion
 of 2026-12-09.
@@ -482,8 +483,8 @@ Still open:
 - Taxon → occurrences (`withinTaxon=`) is the next candidate. Its count is not cheap: it walks a
   subtree for every taxon on a page (Mammalia alone is about 94,000 occurrences). It probably gets
   `{ href }` by default.
-- References → occurrences, collections and authorities: the filter now exists (update of
-  2026-12-14 below).
+- ~~References → occurrences, collections and authorities.~~ Done as the `citedBy` include (the
+  second update of 2026-12-14 below), not as always-present stubs.
 - ~~A collection filled by a later `include=collection` on occurrences carries no `occurrences`.~~
   Settled by `occurrence-includes` (update of 2026-12-11 below): a filled record is the target's
   list record, reverse relations included.
@@ -560,10 +561,42 @@ Rule F, one filter per field (`primaryReference=`, `identificationReference=`), 
 now. Such narrower filters can still be added without changing what `reference` means. Taxa (through
 the authority) and specimens have no `reference` filter.
 
-Next candidate: reverse relations on a reference (`occurrences`, `collections`, `authorities`, each
-`{ count, href }`), the counterpart of Classic's `refs show=counts`. With the new indexes on
-`reference_id`, each count is one indexed query per page. One reference is cited by 31,701
-collections, and its pages take 115–137 ms on localhost (the change's design.md, "Verification").
+One reference is cited by 31,701 collections, and its pages take 115–137 ms on localhost (the
+change's design.md, "Verification").
+
+**Update 2026-12-14: what cites a reference** (`add-reference-reverse-relations`).
+`include=citedBy` adds one field to a reference, `citedBy`, holding `authorities`, `collections`,
+`occurrences` and `schemas`, each `{ count, href }`. Each `href` is the `reference` filter's list
+and each `count` that list's length. It is a single-read default and opt-in on lists and `ids`
+reads. A reference filled into another record never carries it. The CSV gains
+`citedBy.<group>.count` columns only with the include. The occurrences cache gained
+`winning_identification_reference_id`, so the occurrence count and filter need no join through
+`identifications`.
+
+Decided with the user, in this order:
+- **Opt-in, unlike a collection's `occurrences`.** A collection's occurrences are its contents. A
+  reference is complete without its citers: what cites it is a reverse index over the rest of the
+  database, which most callers reading a reference do not want (Classic: `colls n_occs` is basic,
+  `refs show=counts` opt-in). Always-present stubs would also have cost four queries and four CSV
+  columns on every filled reference (about 300 per authorities page, up to 1,909 per collections
+  page).
+- **Grouped under one field, so the include follows the naming rule.** `include=counts` names no
+  field. `include=<relation>.count` follows the rule but makes a third kind of include, one that
+  adds part of a stub. `include=<relation>` adding the stub would collide with its reserved meaning,
+  filling the relation with its records, as `include=<link>` fills a forward link. Under the
+  grouped field that meaning stays available: `include=citedBy.occurrences`.
+- **`citedBy`, not `citations`:** a reference's citations are usually the works citing it.
+- **On the single read by default:** a reference's own page is where the counts are wanted.
+
+Still open:
+- Filling a relation with its records (`include=citedBy.occurrences`), and `include=reference.citedBy`
+  on other resources. Both fit the grammar; neither has a caller.
+- Specimens join `citedBy` when their route is real.
+- Removing `citedBy` from the single read's defaults after the API is released would remove a field
+  from responses, which breaks clients; adding it to a list default would not.
+- The pattern above says a relation whose count is not cheap gets `{ href }` alone. Under the
+  grouped, opt-in form, an expensive count is better made cheap (precomputed, as the occurrence
+  winner's reference now is) than given a different stub shape. Revisit with taxon → occurrences.
 
 ## Full URLs in links
 

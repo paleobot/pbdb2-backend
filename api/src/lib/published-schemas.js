@@ -35,6 +35,8 @@ import { taxonSource } from '../../../payloadSchemas/taxon.schema.js';
 import { occurrenceSource } from '../../../payloadSchemas/occurrence.schema.js';
 import { identificationSource } from '../../../payloadSchemas/identification.schema.js';
 import { filledLinkTargets } from './link-includes.js';
+import { RESOURCE_DESCRIPTORS } from './resource-tables.js';
+import { CITED_BY_RELATIONS } from './reference-citations.js';
 
 /** A link target route group → the singular its component is named for. */
 const LINK_TARGET_NAMES = { references: 'Reference', authorities: 'Authority', collections: 'Collection', taxa: 'Taxon' };
@@ -184,6 +186,38 @@ export function publishedComponents() {
     additionalProperties: false,
   };
 
+  // What cites a reference, added by the references read when its include set has
+  // `citedBy` (add-reference-reverse-relations): not stored, so not in the source,
+  // and not required.
+  reference.properties.citedBy = {
+    type: 'object',
+    readOnly: true,
+    description:
+      'What in the database cites the reference. Present when the read\'s include set has `citedBy`: by ' +
+      'default on a single read, with `include=citedBy` on a list; never on a reference filled into ' +
+      'another record',
+    properties: Object.fromEntries(
+      CITED_BY_RELATIONS.map((group) => [
+        group,
+        {
+          type: 'object',
+          description: `The ${group} citing the reference`,
+          properties: {
+            count: { type: 'integer', minimum: 0, description: `how many ${group} \`href\` lists` },
+            href: {
+              type: 'string',
+              description: `lists the ${group}: \`…/api/v1/${group}?reference={permid}\``,
+            },
+          },
+          required: ['count', 'href'],
+          additionalProperties: false,
+        },
+      ]),
+    ),
+    required: CITED_BY_RELATIONS,
+    additionalProperties: false,
+  };
+
   // The taxon containing chain (lib/taxa-repository.js): the immediate
   // container first, each nesting the next one root-ward, the root's chain null.
   const chain = {
@@ -223,7 +257,12 @@ export function publishedComponents() {
     const link = links.get(target)?.schema;
     const full = published.find((component) => component.$id === LINK_TARGET_NAMES[target]);
     if (!link || !full) throw new Error(`No published link or component for the filled link target '${target}'`);
-    const fields = adds === 'record' ? Object.keys(full.properties) : [...adds];
+    // A filled record has no includes of its own (one level deep), so the fields
+    // the target's own includes add (`citedBy` on references) are not on the link.
+    const own = Object.keys(RESOURCE_DESCRIPTORS[target]?.includes ?? {}).filter(
+      (name) => !RESOURCE_DESCRIPTORS[target].includes[name].link,
+    );
+    const fields = adds === 'record' ? Object.keys(full.properties).filter((key) => !own.includes(key)) : [...adds];
     const extra = fields.filter((key) => !(key in link.properties)).map((key) => [key, full.properties[key]]);
     link.properties = { ...link.properties, ...structuredClone(Object.fromEntries(extra)) };
     const name = LINK_TARGET_NAMES[target].toLowerCase();

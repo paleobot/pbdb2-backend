@@ -74,14 +74,14 @@ export async function sendExport(
   if (filters.ids) {
     const records = repository
       ? (await repository.readHeads({ ids: filters.ids, fields: filters.fields, includes })).records
-      : filters.ids.map((permid) => stub(permid));
+      : filters.ids.map((permid) => stub(permid, includes));
     records.forEach(hydrate);
     start();
     return reply.send(isHead ? '' : body(records));
   }
 
   if (!repository) {
-    const records = [stub()];
+    const records = [stub(undefined, includes)];
     records.forEach(hydrate);
     start();
     return reply.send(isHead ? '' : body(records));

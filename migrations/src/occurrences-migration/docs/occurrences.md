@@ -147,7 +147,7 @@ All targets above were met exactly, with no payload violations and a clean round
 | Pass 1: roots + abundances | 260.5 s | 2,021.7 s (network round trips per batch) |
 | Pass 2: non-roots | 4.9 s | 30.1 s |
 | `ANALYZE identifications` | 0.3 s | 0.3 s |
-| `rebuild_occurrences()` | 88.6 s (85.1–94.0 s over four runs; 36.5 s with nested loops off, as the script now runs it) | 217.7 s (nested loops off) |
+| `rebuild_occurrences()` | 88.6 s (85.1–94.0 s over four runs; 36.5 s with nested loops off, as the function now runs itself) | 217.7 s (nested loops off) |
 | COMMIT (deferred one-head checks) | 0.0 s | 0.1 s |
 | Peak RSS of the script | 470 MB | 337 MB |
 | Full runner, 12 steps | 17 min 31 s | about 94 min (steps 1–11 56 min, then the step re-run alone) |

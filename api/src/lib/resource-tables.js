@@ -50,7 +50,8 @@
  *   `occurrences` names one too, but is read by its own repository and keeps its `links`
  *   for SQL projection.
  * @property {object} [exportSource] the source CSV columns come from, when it is not `source`:
- *   collections add the `occurrences.count` their route attaches
+ *   collections add the `occurrences.count` their route attaches, references the `citedBy`
+ *   counts (columns only with `include=citedBy`)
  * @property {ChildTable[]} [children] child tables merge() reads for a source-backed
  *   resource, each keyed back to the parent row by `fk`. Which column joins a child
  *   table to its parent is a fact about tables, so it lives here, not in the source.
@@ -89,6 +90,7 @@ import { collectionSource } from '../../../payloadSchemas/collection.schema.js';
 import { PUBLICATION_TYPES, referenceSource } from '../../../payloadSchemas/reference.schema.js';
 import { schemaSource } from '../../../payloadSchemas/schema.schema.js';
 import { occurrenceSource } from '../../../payloadSchemas/occurrence.schema.js';
+import { CITED_BY_RELATIONS } from './reference-citations.js';
 
 /**
  * Link targets: what a link declaration's `target` resolves to.
@@ -240,6 +242,41 @@ export const RESOURCE_DESCRIPTORS = {
       publisher: { jsonPath: 'publisher', op: 'allWords', note: allowedOn('publisher') },
       publicationCity: { jsonPath: 'publicationCity', op: 'allWords', note: allowedOn('publicationCity') },
       bookType: { jsonPath: 'bookType', op: 'eq', note: allowedOn('bookType') },
+    },
+    // What cites the reference (add-reference-reverse-relations): built by the
+    // references read (lib/target-reads.js), so it has no `link`. On a single read by
+    // default; never on a reference another resource's include fills.
+    includes: {
+      citedBy: {
+        description:
+          'Adds `citedBy`: the authorities, collections, occurrences and schemas citing the reference, ' +
+          'each `{ count, href }`. `href` lists them (`…/api/v1/<group>?reference={permid}`, which ' +
+          "matches any reference field a record shows: an occurrence's own or its current " +
+          "identification's, a collection's or schema's primary or additional ones, an authority's), " +
+          'and `count` is how many it lists. On the single read by default',
+        csv: true,
+        singleDefault: true,
+      },
+    },
+    // CSV columns: the source's, then the four counts `include=citedBy` adds
+    // (`citedBy.<group>.count`; the `href`s have no column). A CSV without the
+    // include, or a reference filled into another CSV, has none of them
+    // (link-includes.js, exportSourceFor).
+    exportSource: {
+      ...referenceSource,
+      properties: {
+        ...referenceSource.properties,
+        citedBy: {
+          type: 'object',
+          readOnly: true,
+          properties: Object.fromEntries(
+            CITED_BY_RELATIONS.map((group) => [
+              group,
+              { type: 'object', properties: { count: { type: 'integer', minimum: 0 } } },
+            ]),
+          ),
+        },
+      },
     },
   },
   authorities: {

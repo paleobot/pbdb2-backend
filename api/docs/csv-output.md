@@ -149,6 +149,14 @@ A collection row ends with `occurrences.count`, the number of occurrences the co
 when it has none). It is the `count` of the JSON record's `occurrences`. The `href` beside it in
 JSON has no column, as no link URL does. See `occurrences.md`.
 
+## Reference columns
+
+With `include=citedBy`, a reference row ends with `citedBy.authorities.count`,
+`citedBy.collections.count`, `citedBy.occurrences.count` and `citedBy.schemas.count`: how many
+records of each kind cite the reference (the `count`s of the JSON record's `citedBy`). Without the
+include there are no such columns, and a reference included in another resource's CSV
+(`reference.…`, `primaryReference.…`) never has them. RIS has no field for them.
+
 ## Occurrence columns
 
 An occurrence row carries two references and two taxa, named apart on purpose (see

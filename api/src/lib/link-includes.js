@@ -240,10 +240,33 @@ export function linkExpansions(source, includeDefs = {}, includes = []) {
     names.map((name) => {
       const { path, target } = declared.get(name);
       const descriptor = descriptorFor(target);
-      return [path.join('.'), descriptor.exportSource ?? descriptor.source];
+      // A filled record is the target's list record with no includes of its own.
+      return [path.join('.'), exportSourceFor(descriptor.exportSource ?? descriptor.source, descriptor.includes)];
     }),
   );
   return { names, expand };
+}
+
+/**
+ * The export source for an include set: `exportSource` without the field of each
+ * include the resource builds itself (no `link`) that the set lacks, so its columns
+ * appear only with the include (`citedBy` on references). The same object when
+ * nothing is left out, so serializers stay cached by include set.
+ *
+ * @param {object} exportSource
+ * @param {Record<string, import('./resource-tables.js').Include>} [includeDefs]
+ * @param {Iterable<string>} [includes]
+ * @returns {object}
+ */
+export function exportSourceFor(exportSource, includeDefs = {}, includes = []) {
+  const asked = new Set(includes);
+  const absent = Object.entries(includeDefs)
+    .filter(([name, def]) => !def.link && !asked.has(name) && name in (exportSource.properties ?? {}))
+    .map(([name]) => name);
+  if (absent.length === 0) return exportSource;
+  const properties = { ...exportSource.properties };
+  for (const name of absent) delete properties[name];
+  return { ...exportSource, properties };
 }
 
 /**

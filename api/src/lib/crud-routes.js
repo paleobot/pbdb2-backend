@@ -5,7 +5,7 @@ import { pageLinks } from './cursor.js';
 import { singleEnvelope, listEnvelope } from '../plugins/envelope.js';
 import { FORMATS, JSON_TYPE, negotiate } from './formats.js';
 import { sendExport } from './export.js';
-import { linkExpansions } from './link-includes.js';
+import { exportSourceFor, linkExpansions } from './link-includes.js';
 
 /** Marks a route the API description leaves out; discovery skips it too. */
 const HIDDEN = { hide: true };
@@ -38,7 +38,8 @@ const HIDDEN = { hide: true };
  * @param {import('fastify').FastifyInstance} fastify
  * @param {object} opts
  * @param {string} opts.type   resource type label used in meta.type
- * @param {(permid?: string) => object} opts.stub  builds a stub record
+ * @param {(permid?: string, includes?: Set<string>) => object} opts.stub  builds a stub record,
+ *   given the read's include set
  * @param {{ readHead: (permid: string, opts?: { includes?: Set<string> }) => Promise<object|null>, readHeads: (criteria?: object) => Promise<{ records: object[], hasMore: boolean }> }} [opts.repository]
  *   read repository; when omitted, reads use `stub`
  * @param {object} [opts.source]  annotated payload source; when present, its
@@ -92,6 +93,7 @@ export function registerCrudRoutes(
   // what was asked for. A format it offers serves the one record as that
   // format's header and record (ris-output; design D3).
   const singleSerializers = buildSerializers(fastify, singleFormats, exportSource);
+  const singleDefaults = Object.keys(includes ?? {}).filter((name) => includes[name].singleDefault);
   const single = {
     schema: singleRouteSchema({ component, hidden, formats: singleFormats, includes }),
     config: { formats: singleFormats },
@@ -103,7 +105,7 @@ export function registerCrudRoutes(
       record = await repository.readHead(permid, { includes: collectIncludes(request.query) });
       if (!record) throw fastify.httpErrors.notFound(`No ${type} with permid '${permid}'`);
     } else {
-      record = stub(permid);
+      record = stub(permid, new Set([...singleDefaults, ...(collectIncludes(request.query) ?? [])]));
     }
     record = hydrate(record);
 
@@ -192,9 +194,10 @@ function buildSerializers(fastify, formats, exportSource) {
 
 /**
  * A list's serializer for a format and include set. A CSV-capable link include
- * expands its link into the target's columns (csv.js), so the serializer, and its
+ * expands its link into the target's columns (csv.js), and an include the resource
+ * builds itself adds its field's columns (`citedBy`), so the serializer, and its
  * header, is a function of the include set only. Each is built once, on first use,
- * keyed by the format and the sorted names of the link includes it expands.
+ * keyed by the format and the sorted names of the includes that change it.
  *
  * @returns {(mediaType: string, includes?: Set<string>) => object}
  */
@@ -203,8 +206,11 @@ function serializersByIncludes(fastify, formats, exportSource, includeDefs) {
   const cache = new Map();
   return (mediaType, includes) => {
     const { names, expand } = linkExpansions(exportSource, includeDefs, includes);
-    const key = `${mediaType} ${names.join(',')}`;
-    if (!cache.has(key)) cache.set(key, FORMATS[mediaType].serializer(exportSource, { baseHref, expand }));
+    // An include the resource builds itself adds its field's columns only when asked.
+    const own = Object.keys(includeDefs).filter((name) => !includeDefs[name].link && includes?.has(name)).sort();
+    const key = `${mediaType} ${[...names, ...own].join(',')}`;
+    const source = exportSourceFor(exportSource, includeDefs, includes);
+    if (!cache.has(key)) cache.set(key, FORMATS[mediaType].serializer(source, { baseHref, expand }));
     return cache.get(key);
   };
 }
@@ -332,7 +338,7 @@ export function listReadHandler(
               includes: filters.includes,
             })
           ).records
-        : filters.ids.map((permid) => stub(permid));
+        : filters.ids.map((permid) => stub(permid, filters.includes));
       found.forEach(hydrate);
 
       // `requested`/`missing` is the pure multi-get's partial-success signal —
@@ -353,7 +359,7 @@ export function listReadHandler(
     // A stub resource has one record's worth of data, so it is its own single
     // page: it accepts the pagination params and reports no further pages.
     if (!repository) {
-      const items = [stub()];
+      const items = [stub(undefined, filters.includes)];
       items.forEach(hydrate);
       return reply.sendList(items, { meta: { type } });
     }

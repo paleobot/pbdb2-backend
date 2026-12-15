@@ -33,8 +33,9 @@ identification's name block, a `plant_organs` column, `winning_identification_id
 ### Requirement: The derived occurrences are indexed by taxon and collection
 The `occurrences` table SHALL have plain indexes on `taxon_permid` and `collection_id`. The table keeps no history, so there is no
 head predicate to restrict them to.
-It SHALL also have an index on `winning_identification_reference_id` restricted to the rows where it differs from
-`reference_id`, so that the occurrences whose winner cites another reference than their root can be found by that reference.
+It SHALL also have an index on `winning_identification_reference_id`, so that the version swing updates it by index as it does
+the other foreign-key columns, and a second index on it restricted to the rows where it differs from `reference_id`, so that
+the occurrences whose winner cites another reference than their root can be found by that reference.
 
 #### Scenario: Lookups use an index
 - **WHEN** the table's indexes are listed
@@ -42,4 +43,5 @@ It SHALL also have an index on `winning_identification_reference_id` restricted 
 
 #### Scenario: Winners citing another reference are indexed
 - **WHEN** the table's indexes are listed
-- **THEN** one covers `winning_identification_reference_id`, restricted to `reference_id <> winning_identification_reference_id`
+- **THEN** one covers `winning_identification_reference_id` for every row
+- **AND** another covers it restricted to `reference_id <> winning_identification_reference_id`
