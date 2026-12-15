@@ -213,7 +213,8 @@ The `occurrences` list SHALL accept these filters, each taking one permid:
   junior synonym's permid SHALL therefore select its senior's whole subtree;
 - `reference`: the occurrences that cite that reference in either reference field
   of the record: `reference` (the root identification's, where the occurrence was
-  recorded) or `identification.reference` (the current winning identification's).
+  recorded) or `identification.reference` (the current winning identification's, as the cache
+  records it in `winning_identification_reference_id`).
   A reference cited only by a superseded identification SHALL NOT match. The permid
   SHALL be matched against the reference's current head, whether or not that head
   is removed, and an occurrence SHALL appear at most once however many of its
