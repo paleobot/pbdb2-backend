@@ -15,24 +15,25 @@
 - [ ] 3.1 `occurrence-repository.js`: the `reference` filter's winner side reads `winning_identification_reference_id` (D3) instead of joining `identifications`; update its unit test
 - [ ] 3.2 Re-time the most-cited occurrence reference (REF-11407-16) and the reference with the most differing winners, first and last page
 
-## 4. The four relations on references (D1, D2)
+## 4. The `citedBy` include (D1, D2, D5)
 
 - [ ] 4.1 Count functions, one query per relation for a page of reference permids: authorities, collections (primary + additional, current non-removed heads), occurrences (root + differing winner), schemas (primary + additional); each returns a Map permid → count
-- [ ] 4.2 `target-reads.js`: wrap the references repository so every read (list, `ids`, single, and the fills other routes make) sets the four counts; `hydrate` adds each `href` (`…/<group>?reference=<permid>`), the four fields last, in alphabetical order
-- [ ] 4.3 The references stub carries the four fields with `count: 0`
-- [ ] 4.4 Published components: `Reference` gains the four read-only objects (`count` and `href` required, the fields not required); `ReferenceLink` gains them optional; the reference payload source is unchanged
-- [ ] 4.5 `resource-tables.js`: the references `exportSource` with the four `count` columns last (D5); check a filled reference in another CSV expands with them
-- [ ] 4.6 RIS output unchanged: its test still passes, and no tag carries the new fields
+- [ ] 4.2 References descriptor: declare `citedBy` (`singleDefault`, `csv`, a description naming what each relation counts); no `link`
+- [ ] 4.3 `target-reads.js`: wrap the references repository so a read whose include set has `citedBy` (always on `readHead`) sets the four counts with four queries, and no count query runs otherwise; `hydrate` adds each `href` (`…/<group>?reference=<permid>`) when `citedBy` is present; `citedBy` last, its relations in alphabetical order. A reference filled by another route's include carries none
+- [ ] 4.4 The references stub carries `citedBy` (each `count: 0`) wherever the include set has it
+- [ ] 4.5 Published `Reference`: `citedBy` read-only and not required, its four relations required inside it, each with `count` and `href` required; the reference payload source is unchanged
+- [ ] 4.6 CSV (D5): the references `exportSource` with `citedBy` (counts only); the serializer for an include set leaves out a non-link include's columns when the include is absent, so only `include=citedBy` adds the four `citedBy.*.count` columns
+- [ ] 4.7 RIS: a single read with its default set and a list are 200s with unchanged output; `include=citedBy` in RIS is a 400 like any include not served in RIS
 
 ## 5. Tests
 
-- [ ] 5.1 Unit: field order and shape on the single, list, `ids` and stub reads; four count queries per read, whatever the page size; `href`s; published-schema validation; CSV header; RIS
-- [ ] 5.2 Integration (real DDL): for references cited by each kind of record, every `count` equals the number of records its `href` lists (paging to the end); an occurrence whose root and winner cite the same reference counts once; a reference cited only by a superseded identification counts 0 occurrences; a reference nothing cites has four zeros; a removed collection or authority is not counted; a filled reference (authorities `include=reference`) equals the reference's list item
+- [ ] 5.1 Unit: the single read has `citedBy` last, its four relations in order; a list has none and runs no count query; `include=citedBy` on the list and `ids` read; four count queries per read whatever the page size; `href`s; the stub; published-schema validation; the OpenAPI include parameter; CSV header with and without the include; RIS
+- [ ] 5.2 Integration (real DDL): for references cited by each kind of record, every `count` equals the number of records its `href` lists (paging to the end); an occurrence whose root and winner cite the same reference counts once; a reference cited only by a superseded identification counts 0 occurrences; a reference nothing cites has four zeros; a removed collection or authority is not counted; a filled reference (authorities `include=reference`) has no `citedBy`
 - [ ] 5.3 `npm test` and `npm run test:integration` pass
 
 ## 6. Measure (localhost)
 
-- [ ] 6.1 Against the running API: references pages of 100 and 1,000 (first page, and pages holding the most-cited references), the single read of REF-11407-16 and REF-82981-52, a whole references CSV export, and the worst collections page with `include=additionalReferences` (1,909 references); compare with the same reads before the change; record in design.md
+- [ ] 6.1 Against the running API: the single read of REF-11407-16, REF-82981-52 and REF-6930-17; references pages of 100 and 1,000 with `include=citedBy` (first page, and pages holding the most-cited references) and without it; a whole references CSV export with and without it; compare the reads without the include with the same reads before the change; record in design.md
 - [ ] 6.2 Check the counts against SQL for the most-cited reference of each relation
 
 ## 7. Aurora `pbdb2_migration_test`
@@ -43,7 +44,7 @@
 
 ## 8. Docs
 
-- [ ] 8.1 `api/docs/response-contracts.md`: the four relations on references (shape, counts follow the filter, on filled references too)
-- [ ] 8.2 `api/docs/csv-output.md`: the four count columns
-- [ ] 8.3 `api/CLAUDE.md`: reverse relations now on collections and references; the references read's counts wrapper; the cache column
-- [ ] 8.4 `docs/api-design-backlog.md`: done; specimens get a relation when their route is real; `include=<relation>` stays open. Record the model decided 2026-12-14: `{ count, href }` is the stub of a reverse relation, as `{ permid, label, href }` is of a forward link, so it is always present and never opt-in; `include=<relation>` is reserved for filling the relation with its records, as `include=<link>` fills a forward link. Counts behind an include (`counts`, `<relation>.count`) were considered and rejected: a third kind of include, and `counts` breaks the naming rule. Moving the stubs to opt-in after the API is released would be breaking. A later relation with an expensive count (taxon → occurrences) should make the count cheap rather than ship a different stub shape; reword the "`{ href }` by default" line then
+- [ ] 8.1 `api/docs/response-contracts.md`: the `citedBy` include (shape, counts follow the filter, single-read default, not on filled references)
+- [ ] 8.2 `api/docs/csv-output.md`: the four `citedBy.*.count` columns, only with the include
+- [ ] 8.3 `api/CLAUDE.md`: reverse relations on collections (always) and references (`citedBy`, an include); the references read's counts wrapper; CSV columns of a non-link include; the cache column
+- [ ] 8.4 `docs/api-design-backlog.md`: the reference relations are done as the `citedBy` include, single-read default (decided 2026-12-14). Record why: a collection's occurrences are its contents (always present), a reference's citers a reverse index (opt-in, as Classic's `refs show=counts`); `include=counts` breaks the naming rule, `<relation>.count` is a third kind of include, `include=<relation>` stays reserved for filling with records (`citedBy.occurrences` later); `citations` reads as works citing the paper. Specimens get a relation when their route is real; `include=reference.citedBy` on other resources stays open; removing `citedBy` from the single-read default after release would be breaking
