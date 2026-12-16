@@ -107,10 +107,14 @@ test('a link include without a target repository, or naming no link, fails at wi
   );
 });
 
+// A filled record carries no field only an include adds, so neither does its expansion.
+const { legacyIDs: _legacyIDs, ...filledReferenceProperties } = referenceSource.properties;
+const filledReference = { ...referenceSource, properties: filledReferenceProperties };
+
 test('CSV expansions and the filled targets come from the declarations', () => {
   assert.deepEqual(linkExpansions(authoritySource, INCLUDES, new Set(['reference'])), {
     names: ['reference'],
-    expand: { reference: referenceSource },
+    expand: { reference: filledReference },
   });
   assert.deepEqual(linkExpansions(authoritySource, INCLUDES, undefined), { names: [], expand: {} });
   assert.deepEqual(filledLinkTargets(), new Map([
@@ -202,7 +206,7 @@ test('a collection CSV expands both reference fields', () => {
     linkExpansions(collectionSource, COLLECTIONS.includes, new Set(['additionalReferences', 'primaryReference'])),
     {
       names: ['additionalReferences', 'primaryReference'],
-      expand: { additionalReferences: referenceSource, primaryReference: referenceSource },
+      expand: { additionalReferences: filledReference, primaryReference: filledReference },
     },
   );
 });
@@ -344,8 +348,10 @@ test('an occurrence CSV expands into each target\'s CSV source, keyed by the lin
     occurrenceSource, OCCURRENCES.includes, new Set(['identification.reference', 'collection', 'acceptedTaxon.containingTaxa']),
   );
   assert.deepEqual(names, ['collection', 'identification.reference']);
+  const collections = descriptorFor('collections').exportSource;
+  const { legacyIDs: _ids, ...filledCollectionProperties } = collections.properties;
   assert.deepEqual(expand, {
-    collection: descriptorFor('collections').exportSource,
-    'identification.reference': referenceSource,
+    collection: { ...collections, properties: filledCollectionProperties },
+    'identification.reference': filledReference,
   });
 });

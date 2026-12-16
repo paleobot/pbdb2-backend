@@ -88,6 +88,10 @@ for `taxa`, which has its own repository (`taxa-reads`).
 Columns and child rows selected for `merge`, including `id`, SHALL NOT appear in
 the record except through `merge`.
 
+Both reads SHALL accept the read's include set. A record SHALL carry `legacyIDs`
+only when that set has `legacyIDs` (`resource-routes`, "The `legacyIDs`
+include"); `merge` itself returns it, and the repository SHALL remove it.
+
 A child table's foreign key to its parent is a swing FK, so the head ids are
 enough to find a head's child rows.
 
@@ -152,7 +156,8 @@ reads load no codec context. `specimens` has no backing table and stays stubbed.
 
 - **WHEN** a page of references is read, or one reference by `permid`
 - **THEN** one query reads the heads and no codec-context or child-row query runs
-- **AND** each record is the stored payload with `permid` from its column
+- **AND** each record is the stored payload with `permid` from its column, without
+  `legacyIDs` unless the include set has it
 - **AND** no `id` or version-chain column appears in it
 
 #### Scenario: The publicationType filter matches its payload field
@@ -179,6 +184,13 @@ reads load no codec context. `specimens` has no backing table and stays stubbed.
 - **WHEN** the repository is built for a table with no payload `source`
 - **THEN** building it throws an error naming that table, and no query runs
 
+#### Scenario: legacyIDs only when asked
+
+- **WHEN** a head whose stored payload has `legacyIDs` is read, singly or in a
+  page, with no include set
+- **THEN** the record has no `legacyIDs`
+- **AND** read with `legacyIDs` in the include set, it carries the stored value
+
 ### Requirement: Schema aggregate tree read
 
 The system SHALL read a single `schemas` resource as an aggregate tree composing
@@ -193,7 +205,8 @@ Each node SHALL be merged through its source: a character as
 `merge(characterSource, { jsonb, columns: { permid } })` and a state as
 `merge(stateSource, { jsonb, columns: { permid, quantitative } })`, with no codec
 context. The read SHALL NOT copy a stored column into a node by any other route.
-Neither source declares a codec; a test SHALL assert this, because a codec would
+The tree read SHALL take the read's include set, and each node SHALL carry
+`legacyIDs` only when that set has it. Neither source declares a codec; a test SHALL assert this, because a codec would
 need a codec context that the tree read does not load.
 
 The assembled tree SHALL identify every node by its `permid`. A character node

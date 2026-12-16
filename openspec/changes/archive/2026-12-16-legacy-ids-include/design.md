@@ -114,3 +114,22 @@ write-path items say the same.
 ## Migration Plan
 
 Code only. No DDL, data change or rebuild on localhost or Aurora. Rollback is reverting the commit.
+
+## Verification (localhost, 2026-12-16)
+
+JSON bytes without and with `include=legacyIDs`. The last column counts the records, or the records
+and tree nodes, that carry the field; without the include it is 0 everywhere.
+
+| Read | Without | With | Carrying it |
+|---|---|---|---|
+| `/authorities/AUT-3-27` ("authority unknown", 10,944 numbers) | 0.6 KB | 84 KB | 1 |
+| a PBot reference | 0.9 KB | 1.0 KB | 1 (`pbotID`) |
+| a PBot schema with its tree | 67 KB | 93 KB | 423 (every level) |
+| an occurrence's identifications, two of them reidentifications | 1.6 KB | 1.7 KB | 3 (`oldpbdbReidID` on 2) |
+| `/authorities?limit=1000` | 0.29 MB | 0.45 MB | 1,000 |
+| `/references?limit=1000` | 0.43 MB | 0.46 MB | 1,000 |
+| `/collections?limit=1000` | 0.94 MB | 0.97 MB | 1,000 |
+| `/occurrences?limit=1000` | 1.10 MB | 1.13 MB | 1,000 |
+
+Read times don't measurably change. In CSV the include only adds columns: two on references and
+collections, one on authorities and occurrences. No header has a `legacyIDs` column without it.

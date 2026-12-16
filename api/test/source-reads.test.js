@@ -75,7 +75,6 @@ test('single read is the merged payload with its reference filled in', async (t)
   const { data } = body;
   assert.deepEqual(data, {
     permid: 'aut-1',
-    legacyIDs: { oldpbdbIDs: ['1'] },
     citation: 'Green 1974',
     descriptors: ['Green'],
     year: '1974',
@@ -163,7 +162,7 @@ const place = { toponym: { administrativeArea: { admin0: 'US', admin1: 'US-MT' }
 //   col-2: no location column; primary ref 9; no child rows
 //   col-3: a removed primary (ref 12), and a removed child row beside ref 7
 const COLLECTION_ROWS = [
-  { id: '101', permid: 'col-1', payload: { name: 'Alpha', location: place }, location: { type: 'Point', coordinates: [-110.25, 45.5] }, reference_id: '7' },
+  { id: '101', permid: 'col-1', payload: { name: 'Alpha', location: place, legacyIDs: { oldpbdbID: '101' } }, location: { type: 'Point', coordinates: [-110.25, 45.5] }, reference_id: '7' },
   { id: '102', permid: 'col-2', payload: { name: 'Beta', location: place }, location: null, reference_id: '9' },
   { id: '103', permid: 'col-3', payload: { name: 'Gamma', location: place }, location: null, reference_id: '12' },
 ];
@@ -446,7 +445,7 @@ test('reference single read is the stored payload with permid, then citedBy, in 
   const href = (group) => `${BASE}/api/v1/${group}?reference=ref-1`;
   assert.deepEqual(data, {
     permid: 'ref-1',
-    ...REFERENCE_ROWS[0].payload,
+    ...without(REFERENCE_ROWS[0].payload, ['legacyIDs']),
     citedBy: {
       authorities: { count: 3, href: href('authorities') },
       collections: { count: 0, href: href('collections') },
@@ -629,7 +628,6 @@ test('schema single read: the list item plus a merged tree, honouring the contra
   assert.deepEqual(data.characters, [
     {
       permid: 'chr-1',
-      legacyIDs: { pbotID: 'c1' },
       name: 'Leaf',
       definition: 'The lamina',
       characters: [
@@ -699,12 +697,13 @@ for (const entry of SOURCES_BY_ROUTE) {
     t.after(() => app.close());
 
     assert.equal(Object.keys(entry.source.properties).at(-1), 'legacyIDs');
-    const single = (await app.inject({ method: 'GET', url: `/api/v1/${entry.route}/${entry.id}` })).json().data;
+    const single = (await app.inject({ method: 'GET', url: `/api/v1/${entry.route}/${entry.id}?include=legacyIDs` })).json().data;
+    assert.ok('legacyIDs' in single, 'read with the include, so its place is checked');
     const appended = entry.appended ?? [];
     // A single read appends its defaults too: the schema tree, a reference's citedBy.
     const singleOnly = entry.route === 'schemas' ? ['characters'] : (entry.single ?? []);
     assertFieldOrder(single, entry, [...appended, ...singleOnly]);
-    const [item] = (await app.inject({ method: 'GET', url: `/api/v1/${entry.route}?ids=${entry.id}` })).json().data;
+    const [item] = (await app.inject({ method: 'GET', url: `/api/v1/${entry.route}?ids=${entry.id}&include=legacyIDs` })).json().data;
     assertFieldOrder(item, entry, appended);
   });
 }

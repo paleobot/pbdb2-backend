@@ -246,6 +246,18 @@ export function publishedComponents() {
     additionalProperties: false,
   };
 
+  // A stored field no read carries unless asked (lib/legacy-ids.js). It is already
+  // optional in every source, so only its description changes.
+  const withTree = [character, state];
+  for (const component of [collection, reference, authority, schema, character, state, occurrence, identification]) {
+    const legacyIDs = component.properties.legacyIDs;
+    legacyIDs.description = describe(
+      legacyIDs,
+      'Identifiers in the systems the record was migrated from. Present only with `include=legacyIDs`' +
+        `${withTree.includes(component) ? " on the schema's single read" : ''}, when the record has any`,
+    );
+  }
+
   // A link an include fills (`reference` on authorities, `collection` on
   // occurrences) carries its target's list record, so its component also
   // describes every field of the target's, optional: one component for the link

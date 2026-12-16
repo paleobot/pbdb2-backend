@@ -72,7 +72,7 @@ before(async () => {
   });
   await insertIdentification(pool, {
     permid: f.aReid, occurrencePermid: f.a, taxonPermid: f.species, referenceId: r2.id, personId,
-    identification: { identification: { genus: { name: 'Dielasma' }, species: { resolution: 'cf.', name: 'bovidens' } }, comments: 'Revised' },
+    identification: { identification: { genus: { name: 'Dielasma' }, species: { resolution: 'cf.', name: 'bovidens' } }, comments: 'Revised', legacyIDs: { oldpbdbID: '1', oldpbdbReidID: '7' } },
   });
   // B: identified as the junior synonym.  C: as the orphan.  D: as the genus, with an abundance.  E: unresolved.
   [f.b, f.c, f.d, f.e] = await mintPermids(pool, 'OCC', 4);
@@ -248,7 +248,10 @@ test('an occurrence\'s identifications: the root first, each full record valid',
   assert.deepEqual(rootId.identification, { genus: { name: 'Dielasma' }, species: { name: 'sp.' } }, 'ranks nested, as stored');
   assert.equal(rootId.taxon.permid, f.genus);
   assert.equal(rootId.reference.permid, f.r1);
-  assert.deepEqual(rootId.legacyIDs, { oldpbdbID: '1' });
+  for (const identification of body.data) assert.equal('legacyIDs' in identification, false);
+  const asked = (await get(`/api/v1/occurrences/${f.a}/identifications?include=legacyIDs`)).json();
+  assertEnvelope('list', 'Identification', asked);
+  assert.deepEqual(asked.data.map((i) => i.legacyIDs), [{ oldpbdbID: '1' }, { oldpbdbID: '1', oldpbdbReidID: '7' }]);
   assert.equal(reid.comments, 'Revised');
   assert.equal(reid.reference.href, `${BASE}/api/v1/references/${f.r2}`);
 
@@ -276,7 +279,7 @@ test('the embedded identification links to the winner\'s full record; other occu
 
 test('CSV: a filtered export has one record per occurrence; a whole export streams', async (t) => {
   if (!db.available) return t.skip(db.reason);
-  const columns = csvColumns(occurrenceSource).map((c) => c.name);
+  const columns = csvColumns(occurrenceSource).map((c) => c.name).filter((name) => !name.startsWith('legacyIDs.'));
   const filtered = await get(`/api/v1/occurrences?collection=${f.c1}`, { accept: 'text/csv' });
   assert.equal(filtered.statusCode, 200);
   const { header, records } = readCsv(filtered.body);

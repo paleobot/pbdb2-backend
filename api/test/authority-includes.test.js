@@ -41,6 +41,7 @@ const REFERENCE_HEADS = [
   { permid: 'REF-9-00', payload: { publicationType: 'other', publicationYear: '1990' } },
 ];
 
+// The references list's record: no `legacyIDs`, which no fill asks for (legacy-ids.js).
 const FULL_7 = {
   permid: 'REF-7-00',
   title: 'Fossil leaves',
@@ -48,7 +49,6 @@ const FULL_7 = {
   authors: [{ familyName: 'Green', givenName: 'A' }, { familyName: 'Lee' }],
   publicationYear: '1974',
   journalTitle: 'Palaeontology',
-  legacyIDs: { oldpbdbID: '70' },
   href: `${BASE}/api/v1/references/REF-7-00`,
 };
 const FULL_9 = { permid: 'REF-9-00', publicationType: 'other', publicationYear: '1990', href: `${BASE}/api/v1/references/REF-9-00` };
@@ -143,7 +143,7 @@ test('an unknown include name is a 400 on the list and the single read', async (
   for (const url of ['/api/v1/authorities?include=containingTaxa', '/api/v1/authorities/AUT-1-00?include=reference,taxa']) {
     const res = await get(app, url);
     assert.equal(res.statusCode, 400, url);
-    assert.match(res.json().error.message, /^`include` has an unknown name `\w+`; this route accepts: `reference`$/);
+    assert.match(res.json().error.message, /^`include` has an unknown name `\w+`; this route accepts: `reference`, `legacyIDs`$/);
   }
 });
 
@@ -178,14 +178,13 @@ test('CSV with include=reference has the reference columns; the header depends o
     'reference.permid', 'reference.title', 'reference.publicationType', 'reference.authors.familyName',
     'reference.authors.givenName',
   ]);
-  assert.ok(included.header.includes('reference.legacyIDs.oldpbdbID'));
+  assert.equal(included.header.some((name) => name.includes('legacyIDs')), false);
   assert.equal(included.header.includes('reference.href'), false);
 
   const [first] = included.records;
   assert.equal(first['reference.authors.familyName'], 'Green|Lee');
   assert.equal(first['reference.authors.givenName'], 'A|');
   assert.equal(first['reference.journalTitle'], 'Palaeontology');
-  assert.equal(first['reference.legacyIDs.oldpbdbID'], '70');
   assert.equal(first.citation, 'Green 1974');
 
   // The whole result, streamed, fills each batch too.

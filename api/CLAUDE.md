@@ -72,6 +72,8 @@ src/
                         include's field to them (one read per target and target include per page)
   lib/target-reads.js   each fillable group's read (repository + hydrate), shared by its own route and
                         every route whose includes fill it (references, collections, taxa)
+  lib/legacy-ids.js     the `legacyIDs` include's definition, and the helper that removes the field
+                        from a read that didn't ask for it
   plugins/              autoloaded first (fastify-plugin wrapped, global)
     envelope.js         reply.sendData / reply.sendList → { data, meta, links }, + their schemas
     discovery.js        /, /api, /api/v1 index documents: children in data.resources
@@ -228,7 +230,7 @@ docs/                   design notes (e.g. response-envelope rationale)
   `api/docs/response-contracts.md`).
 - **Field order is the schema's.** `merge()` emits a record's fields in the order
   its payload source declares them (undeclared keys after), so `permid`, then
-  `name`/`title`/`citation`, comes first and `legacyIDs` last. Reordering a
+  `name`/`title`/`citation`, comes first and `legacyIDs`, when asked for, last. Reordering a
   schema's properties reorders responses and the description. It is a convention
   for people reading in a browser, asserted directly in the tests because deep
   equality and schema validation ignore key order.
@@ -280,7 +282,12 @@ docs/                   design notes (e.g. response-envelope rationale)
     (`REFERENCE_INCLUDES`; only `primaryReference` is a single read default); the four on
     occurrences;
   - an include its repository builds itself (`containingTaxa` on taxa, the chain), where
-    `singleDefault` only documents what `readHead` always attaches.
+    `singleDefault` only documents what `readHead` always attaches. `legacyIDs` is one on every
+    resource but taxa, and on both nested identification reads: a stored field that no read serves
+    unless asked, single reads included. `merge()` still returns it, so every read that merges a
+    payload passes its record and include set through `withLegacyIdsIf` (`lib/legacy-ids.js`). On
+    `/schemas/{permid}` the one name covers the character and state tree too. A filled record never
+    has it.
   An include flagged `csv` is served in CSV; any other include in CSV/RIS is a 400
   (`lib/export.js`). A CSV link include expands the link into its target's CSV columns
   (`exportSource ?? source`, so a collection brings `occurrences.count`) under the link's dotted

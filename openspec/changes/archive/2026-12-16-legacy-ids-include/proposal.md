@@ -27,8 +27,8 @@ So the field should be there for those who ask, and not for everyone else.
 - On a schema single read the one name covers the schema and every character and state in its tree.
 - A record filled into another by an include never carries `legacyIDs`, as it never carries
   `citedBy`.
-- In CSV the `legacyIDs.…` columns appear only with the include. RIS is unchanged: it never exported
-  them.
+- In CSV the `legacyIDs.…` columns appear only with the include. RIS never exported them and still
+  doesn't: a RIS list refuses the include, as it refuses every include.
 - `taxa` has no `legacyIDs` and declares no such include: a taxon's permid holds its Classic
   `taxon_no`.
 

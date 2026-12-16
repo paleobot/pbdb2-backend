@@ -164,7 +164,7 @@ test('the schema tree is not an include: include=characters names the declared o
   for (const url of ['/api/v1/schemas?include=characters', '/api/v1/schemas/x?include=characters']) {
     await badRequest(
       url,
-      '`include` has an unknown name `characters`; this route accepts: `primaryReference`, `additionalReferences`',
+      '`include` has an unknown name `characters`; this route accepts: `primaryReference`, `additionalReferences`, `legacyIDs`',
     );
   }
 });

@@ -226,9 +226,10 @@ test('authority read embeds its single reference', async (t) => {
   // with no internal id.
   const head = await authoritiesRepo().readHead(authorityPermid);
   assertAuthorityContract(head);
+  const asked = await authoritiesRepo().readHead(authorityPermid, { includes: new Set(['legacyIDs']) });
+  assert.deepEqual(asked, { ...head, legacyIDs: { oldpbdbIDs: ['42'] } });
   assert.deepEqual(head, {
     permid: authorityPermid,
-    legacyIDs: { oldpbdbIDs: ['42'] },
     citation: 'Barrande 1846',
     descriptors: ['Barrande'],
     year: '1846',
@@ -320,7 +321,7 @@ test('include=reference fills the reference with its references-route record', a
   const filled = listed.find((a) => a.permid === aut).reference;
   assert.deepEqual(without(filled, ['href']), target);
   assert.equal(filled.href, href);
-  assert.ok('legacyIDs' in filled);
+  assert.equal('legacyIDs' in filled, false);
   // A removed reference stays null with the include.
   assert.equal(listed.find((a) => a.permid === orphan).reference, null);
 
@@ -397,7 +398,7 @@ test('collection reference includes fill with the references-route record', asyn
   const filled = both.find((c) => c.permid === colPermid);
   assert.deepEqual(filled.primaryReference, fullPrimary);
   assert.deepEqual(filled.additionalReferences, [fullOther, fullAnother], 'order kept');
-  assert.ok('legacyIDs' in filled.primaryReference);
+  assert.equal('legacyIDs' in filled.primaryReference, false);
   const orphan = both.find((c) => c.permid === orphanPermid);
   assert.equal(orphan.primaryReference, null, 'a removed primary stays null');
   assert.deepEqual(orphan.additionalReferences, []);
@@ -493,7 +494,7 @@ test('reference routes honour the out contract over real PostgreSQL', async (t) 
   };
   const untitledPayload = {
     authors: [{ givenName: 'A. K.', familyName: 'Agadjanian' }],
-    legacyIDs: { oldpbdbID: '923' },
+    legacyIDs: { pbotID: 'b1b7c1a2' },
     publicationType: 'journal article',
     publicationYear: '1999',
   };
@@ -506,13 +507,21 @@ test('reference routes honour the out contract over real PostgreSQL', async (t) 
   const single = (await app.inject({ method: 'GET', url: `/api/v1/references/${titled.permid}` })).json().data;
   assertReferenceContract(single);
   const { citedBy, ...stored } = single;
-  assert.deepEqual(stored, { permid: titled.permid, ...titledPayload });
+  assert.deepEqual(stored, { permid: titled.permid, ...without(titledPayload, ['legacyIDs']) });
   assert.deepEqual(Object.values(citedBy).map((relation) => relation.count), [0, 0, 0, 0]);
 
   const list = (await app.inject({ method: 'GET', url: `/api/v1/references?ids=${titled.permid},${untitled.permid}` })).json().data;
   assert.equal(list.length, 2);
   for (const item of list) assertReferenceContract(item);
-  assert.deepEqual(list.find((r) => r.permid === untitled.permid), { permid: untitled.permid, ...untitledPayload });
+  assert.deepEqual(list.find((r) => r.permid === untitled.permid), { permid: untitled.permid, ...without(untitledPayload, ['legacyIDs']) });
+
+  // With the include, the stored payload whole: a Classic number, and a PBot ID no permid holds.
+  const asked = (await app.inject({
+    method: 'GET', url: `/api/v1/references?ids=${titled.permid},${untitled.permid}&include=legacyIDs`,
+  })).json().data;
+  for (const item of asked) assertReferenceContract(item);
+  assert.deepEqual(asked.find((r) => r.permid === titled.permid), { permid: titled.permid, ...titledPayload });
+  assert.deepEqual(asked.find((r) => r.permid === untitled.permid), { permid: untitled.permid, ...untitledPayload });
 });
 
 test('collection read merges coordinates and embeds its references', async (t) => {

@@ -71,13 +71,13 @@ const REFERENCE_HEADS = [
 ];
 
 const href = (permid) => `${BASE}/api/v1/references/${permid}`;
+// The references list's records: no `legacyIDs`, which no fill asks for (legacy-ids.js).
 const FULL_7 = {
   permid: 'REF-7-00',
   title: 'Fossil leaves',
   publicationType: 'journal article',
   authors: [{ familyName: 'Green', givenName: 'A' }, { familyName: 'Lee' }],
   publicationYear: '1974',
-  legacyIDs: { oldpbdbID: '70' },
   href: href('REF-7-00'),
 };
 const FULL_9 = { permid: 'REF-9-00', publicationType: 'other', authors: [{ familyName: 'Smith' }], publicationYear: '1990', href: href('REF-9-00') };
@@ -87,7 +87,6 @@ const FULL_15 = {
   publicationType: 'journal article',
   authors: [{ familyName: 'Hall', givenName: 'B' }],
   publicationYear: '1980',
-  legacyIDs: { oldpbdbID: '150' },
   href: href('REF-15-00'),
 };
 const STUB_15 = { permid: 'REF-15-00', title: 'Leaf margins', href: href('REF-15-00') };
@@ -267,7 +266,7 @@ test('collections CSV with both includes: | across references, ; across one refe
   );
   const [alpha, beta, gamma] = records;
   assert.equal(alpha['primaryReference.authors.familyName'], 'Hall');
-  assert.equal(alpha['primaryReference.legacyIDs.oldpbdbID'], '150');
+  assert.equal(Object.keys(alpha).some((name) => name.includes('legacyIDs')), false);
   assert.equal(alpha['additionalReferences.permid'], 'REF-7-00|REF-9-00');
   assert.equal(alpha['additionalReferences.title'], 'Fossil leaves|');
   assert.equal(alpha['additionalReferences.authors.familyName'], 'Green;Lee|Smith');

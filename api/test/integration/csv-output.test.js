@@ -4,11 +4,9 @@ import assert from 'node:assert/strict';
 import { build } from '../../src/app.js';
 import { MAX_LIMIT } from '../../src/lib/list-filters.js';
 import { csvSerializer } from '../../src/lib/csv.js';
-import { authoritySource } from '../../../payloadSchemas/authority.schema.js';
-import { referenceSource } from '../../../payloadSchemas/reference.schema.js';
 import { taxonSource } from '../../../payloadSchemas/taxon.schema.js';
 import { setupTestDb, seedPerson, mintPermids } from './helpers.js';
-import { linkExpansions } from '../../src/lib/link-includes.js';
+import { exportSourceFor, linkExpansions } from '../../src/lib/link-includes.js';
 import { descriptorFor } from '../../src/lib/resource-tables.js';
 import { readCsv } from '../csv-parse.js';
 
@@ -126,26 +124,37 @@ async function allJsonRecords(path) {
   return records;
 }
 
-for (const [resource, source] of [
-  ['references', referenceSource],
-  ['authorities', authoritySource],
-  ['collections', descriptorFor('collections').exportSource],
-  ['taxa', taxonSource],
+/** The serializer a route uses for an include set. The taxa descriptor has no source: its repository is its own. */
+function serializerFor(resource, names = []) {
+  const { source = taxonSource, exportSource = source, includes = {} } = descriptorFor(resource);
+  return csvSerializer(
+    exportSourceFor(exportSource, includes, names),
+    linkExpansions(exportSource, includes, names),
+  );
+}
+
+for (const [resource, include] of [
+  ['references'], ['references', 'legacyIDs'],
+  ['authorities'], ['authorities', 'legacyIDs'],
+  ['collections'],
+  ['taxa'],
 ]) {
-  test(`${resource}: an export with no limit is every JSON page, record for record`, async (t) => {
+  const label = include ? `${resource} with include=${include}` : resource;
+  test(`${label}: an export with no limit is every JSON page, record for record`, async (t) => {
     if (!db.available) return t.skip(db.reason);
 
-    const path = `/api/v1/${resource}`;
+    const path = `/api/v1/${resource}${include ? `?include=${include}` : ''}`;
     const res = await app.inject({ method: 'GET', url: path, headers: { accept: 'text/csv' } });
     assert.equal(res.statusCode, 200);
     assert.match(res.headers['content-type'], /^text\/csv/);
 
     const json = await allJsonRecords(path);
     assert.equal(json.length, N, 'the fixture spans more than one batch');
-    const serializer = csvSerializer(source);
+    const serializer = serializerFor(resource, include ? [include] : []);
     assert.equal(res.body, serializer.header() + json.map(serializer.record).join(''));
 
-    const { records } = readCsv(res.body);
+    const { header, records } = readCsv(res.body);
+    assert.equal(header.some((name) => name.startsWith('legacyIDs.')), include === 'legacyIDs');
     assert.equal(records.length, N);
     assert.equal(new Set(records.map((r) => r.permid)).size, N, 'no record twice');
   });
@@ -200,8 +209,7 @@ test('authorities with include=reference: the reference columns, and the whole e
   assert.equal(res.statusCode, 200);
   const json = await allJsonRecords(path);
   assert.equal(json.length, N);
-  const { includes } = descriptorFor('authorities');
-  const serializer = csvSerializer(authoritySource, linkExpansions(authoritySource, includes, ['reference']));
+  const serializer = serializerFor('authorities', ['reference']);
   assert.equal(res.body, serializer.header() + json.map(serializer.record).join(''));
   assert.ok(readCsv(res.body).records.every((r) => r['reference.publicationYear'] === '2001'));
 });
@@ -225,11 +233,7 @@ test('collections with both reference includes: the reference columns, and the w
   // Unbounded, in batches of MAX_LIMIT: exactly the JSON pages through the same serializer.
   const json = await allJsonRecords(path);
   assert.equal(json.length, N);
-  const { includes, exportSource } = descriptorFor('collections');
-  const serializer = csvSerializer(
-    exportSource,
-    linkExpansions(exportSource, includes, ['primaryReference', 'additionalReferences']),
-  );
+  const serializer = serializerFor('collections', ['primaryReference', 'additionalReferences']);
   assert.equal(res.body, serializer.header() + json.map(serializer.record).join(''));
   assert.ok(records.every((r) => r['primaryReference.publicationYear'] === '2001'));
 });

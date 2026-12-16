@@ -97,7 +97,7 @@ test('an include is documented as a comma-separated array of its names, on the l
   const references = doc.paths['/api/v1/references'].get.parameters;
   const reference = doc.paths['/api/v1/references/{permid}'].get.parameters;
   for (const params of [references, reference]) {
-    assert.deepEqual(params.find((p) => p.name === 'include').schema.items.enum, ['citedBy']);
+    assert.deepEqual(params.find((p) => p.name === 'include').schema.items.enum, ['citedBy', 'legacyIDs']);
   }
   assert.match(description(reference), /always includes `citedBy`/);
   assert.doesNotMatch(description(references), /always includes/);
@@ -108,7 +108,7 @@ test('collections and schemas document the reference includes, the primary a def
     const list = doc.paths[`/api/v1/${group}`].get.parameters.find((p) => p.name === 'include');
     const single = doc.paths[`/api/v1/${group}/{permid}`].get.parameters.find((p) => p.name === 'include');
     for (const include of [list, single]) {
-      assert.deepEqual(include.schema.items.enum, ['primaryReference', 'additionalReferences'], group);
+      assert.deepEqual(include.schema.items.enum, ['primaryReference', 'additionalReferences', 'legacyIDs'], group);
       assert.equal(include.style, 'form');
       assert.equal(include.explode, false);
       assert.match(include.description, /`additionalReferences`: each additional reference's full record/);
@@ -123,7 +123,7 @@ test('authorities document the reference include, a default on the single read o
   const list = doc.paths['/api/v1/authorities'].get.parameters.find((p) => p.name === 'include');
   const single = doc.paths['/api/v1/authorities/{permid}'].get.parameters.find((p) => p.name === 'include');
   for (const include of [list, single]) {
-    assert.deepEqual(include.schema.items.enum, ['reference']);
+    assert.deepEqual(include.schema.items.enum, ['reference', 'legacyIDs']);
     assert.equal(include.style, 'form');
     assert.equal(include.explode, false);
     assert.match(include.description, /full record/);
@@ -135,21 +135,23 @@ test('authorities document the reference include, a default on the single read o
 test('ReferenceLink carries the reference\'s fields, optional; AuthorityLink stays a link', () => {
   const schemas = doc.components.schemas;
   const reference = schemas.ReferenceLink;
-  for (const field of ['permid', 'title', 'href', 'publicationType', 'authors', 'publicationYear', 'doi', 'legacyIDs']) {
+  for (const field of ['permid', 'title', 'href', 'publicationType', 'authors', 'publicationYear', 'doi']) {
     assert.ok(field in reference.properties, field);
   }
+  // Fields only the target's own includes add: a filled reference never has them.
+  for (const field of ['legacyIDs', 'citedBy']) assert.equal(field in reference.properties, false, field);
   assert.deepEqual(reference.required, ['permid']);
   assert.match(reference.description, /When the read includes the reference/);
   assert.deepEqual(Object.keys(schemas.AuthorityLink.properties), ['permid', 'citation', 'href']);
   assert.doesNotMatch(schemas.AuthorityLink.description, /includes/);
 });
 
-test('occurrences document four includes, none a default', () => {
+test('occurrences document five includes, none a default', () => {
   for (const path of ['/api/v1/occurrences', '/api/v1/occurrences/{permid}']) {
     const include = doc.paths[path].get.parameters.find((p) => p.name === 'include');
     assert.deepEqual(
       include.schema.items.enum,
-      ['collection', 'reference', 'identification.reference', 'acceptedTaxon.containingTaxa'],
+      ['collection', 'reference', 'identification.reference', 'acceptedTaxon.containingTaxa', 'legacyIDs'],
       path,
     );
     assert.equal(include.style, 'form');
@@ -157,6 +159,26 @@ test('occurrences document four includes, none a default', () => {
     assert.doesNotMatch(include.description, /always includes/, path);
     assert.match(include.description, /Nothing is included unless named here/, path);
     assert.match(include.description, /`identification\.taxon`\) always has the same classification/, path);
+  }
+});
+
+test('legacyIDs is an include, never a default, wherever a record has it, and its field says so', () => {
+  const groups = ['references', 'authorities', 'collections', 'schemas', 'occurrences'].map((group) => `/api/v1/${group}`);
+  const paths = [
+    ...groups, ...groups.map((path) => `${path}/{permid}`),
+    '/api/v1/occurrences/{permid}/identifications',
+    '/api/v1/occurrences/{permid}/identifications/{identificationPermid}',
+  ];
+  for (const path of paths) {
+    const include = doc.paths[path].get.parameters.find((p) => p.name === 'include');
+    assert.ok(include.schema.items.enum.includes('legacyIDs'), path);
+    assert.match(include.description, /`legacyIDs`: .*permid already holds its Classic number/, path);
+    assert.doesNotMatch(include.description, /always includes [^.]*legacyIDs/, path);
+  }
+  for (const name of ['Reference', 'Authority', 'Collection', 'Schema', 'Character', 'State', 'Occurrence', 'Identification']) {
+    const component = doc.components.schemas[name];
+    assert.match(component.properties.legacyIDs.description, /Present only with `include=legacyIDs`/, name);
+    assert.equal((component.required ?? []).includes('legacyIDs'), false, name);
   }
 });
 

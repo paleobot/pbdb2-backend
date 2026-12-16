@@ -22,7 +22,8 @@
  * with `withLinkIncludes` (from the references route's own read,
  * lib/target-reads.js) as the uniform groups do. The single read hands its
  * include set to `readHead`, so the schema part equals the list's record under
- * the same include set; the character tree is unaffected.
+ * the same include set. `legacyIDs` (lib/legacy-ids.js) covers the schema and
+ * every character and state in its tree; the reference includes leave the tree as it is.
  */
 
 import { repositoryForResource } from '../../../../lib/repository.js';
@@ -79,11 +80,12 @@ export default async function schemas(fastify) {
       return reply.sendData(hydrate(stubSchemaTree(request.params.permid)), { type: 'schema' });
     }
 
-    const head = await repository.readHead(request.params.permid, { includes: collectIncludes(request.query) });
+    const includes = collectIncludes(request.query);
+    const head = await repository.readHead(request.params.permid, { includes });
     if (!head) {
       throw fastify.httpErrors.notFound(`No schema with permid '${request.params.permid}'`);
     }
-    const characters = await readSchemaCharacters(fastify.pg, request.params.permid);
+    const characters = await readSchemaCharacters(fastify.pg, request.params.permid, { includes });
     return reply.sendData({ ...hydrate(head), characters }, { type: 'schema' });
   });
 

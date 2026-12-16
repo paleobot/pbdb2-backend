@@ -71,6 +71,7 @@ included by default. Name several with commas: `include=collection,reference`.
 | `reference` | `reference` | the reference the occurrence was first recorded from |
 | `identification.reference` | `identification.reference` | the reference its current name was published in |
 | `acceptedTaxon.containingTaxa` | `acceptedTaxon` | its `containingTaxa` chain, added to the link |
+| `legacyIDs` | `legacyIDs` | the occurrence's own Classic number, a field of the record rather than a link |
 
 A name is the path to what it adds, and adds exactly the field its last step names. A step through
 an object in the occurrence walks into it (`identification.` reaches the `reference` inside
@@ -94,6 +95,12 @@ Sizes: on a page of 1,000 occurrences, `include=collection` reads up to about 65
 `acceptedTaxon.containingTaxa` repeats a whole chain per occurrence; all four together can make a
 page 5 to 7.5 MB of JSON. Ask only for what you need.
 
+`legacyIDs` is the one include the nested identification reads accept too. An occurrence's permid
+already holds its Classic `occurrence_no`, so there it rarely adds anything. A reidentification's
+permid does not hold its Classic number: `GET /api/v1/occurrences/{permid}/identifications?include=legacyIDs`
+gives its `reid_no` as `legacyIDs.oldpbdbReidID`. The include never adds `legacyIDs` to a filled
+collection or reference, or to the `identification` inside an occurrence.
+
 In CSV, `collection`, `reference` and `identification.reference` expand into the linked resource's
 columns under the field's path (see `csv-output.md`). `acceptedTaxon.containingTaxa` is a nested
-chain with no column form, so it is a 400 in CSV.
+chain with no column form, so it is a 400 in CSV. `legacyIDs` adds `legacyIDs.oldpbdbID`.

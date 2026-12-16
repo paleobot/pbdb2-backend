@@ -24,13 +24,13 @@ export default async function authorities(fastify) {
     component: 'Authority',
     formats: ['text/csv'],
     // A payload in the authority source's shape, as a merged read returns it.
-    stub: (permid = 'aut-00000000') => ({
+    stub: (permid = 'aut-00000000', includes) => ({
       permid,
-      legacyIDs: { oldpbdbIDs: [] },
       citation: 'Stub authority',
       descriptors: [],
       publishedInReference: false,
       reference: { permid: 'ref-00000000', title: 'Stub reference' },
+      ...(includes?.has('legacyIDs') ? { legacyIDs: { oldpbdbIDs: [] } } : {}),
     }),
   });
 }

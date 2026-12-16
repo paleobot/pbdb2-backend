@@ -27,6 +27,9 @@
  * such resource: through their payload source with `merge()`, one codec-context
  * load per page restricted to the page's keys (D6).
  *
+ * Every read takes the include set for `legacyIDs`, which a record carries only when
+ * the set names it (legacy-ids.js); the other includes are the route's wrapper's.
+ *
  * `readHead` / `readHeads` duck-type the generic repository, so `crud-routes.js`,
  * `listReadHandler` and the CSV export drive occurrences unchanged.
  */
@@ -36,6 +39,7 @@ import { descriptorFor } from './resource-tables.js';
 import { identifiedName } from './identified-name.js';
 import { DEFAULT_LIMIT } from './list-filters.js';
 import { BACKWARD, permidNumber } from './cursor.js';
+import { withLegacyIdsIf } from './legacy-ids.js';
 import { identificationSource } from '../../../payloadSchemas/identification.schema.js';
 import {
   merge, collectCodecSources, loadCodecContext, codecKeyColumns, storageSelects,
@@ -111,8 +115,8 @@ function taxonLink(permid, name) {
   return name == null ? { permid } : { permid, name };
 }
 
-/** One cache row as the public occurrence (field order: occurrenceSource). */
-function toOccurrence(row) {
+/** One cache row as the public occurrence for an include set (field order: occurrenceSource). */
+function toOccurrence(row, includes) {
   const ranks = row.ranks ?? {};
   const identification = { permid: row.winner_permid, name: identifiedName(ranks) };
   for (const rank of RANKS) if (ranks[rank]) identification[rank] = rankObject(ranks[rank]);
@@ -134,7 +138,7 @@ function toOccurrence(row) {
       }
     : null;
   if (row.oldpbdb_occurrence_no != null) occurrence.legacyIDs = { oldpbdbID: String(row.oldpbdb_occurrence_no) };
-  return occurrence;
+  return withLegacyIdsIf(occurrence, includes);
 }
 
 /**
@@ -206,7 +210,7 @@ export function makeOccurrenceRepository({ pg }) {
   const keyColumns = codecKeyColumns(identificationSource);
 
   /** Merge a page of identification heads through their source, with one codec-context load. */
-  async function toIdentifications(rows) {
+  async function toIdentifications(rows, includes) {
     if (rows.length === 0) return [];
     const selection = {};
     for (const source of codecSources) {
@@ -224,7 +228,7 @@ export function makeOccurrenceRepository({ pg }) {
       const full = { ...merged, name: identifiedName(merged.identification), taxon: merged.taxon ?? null };
       const record = {};
       for (const key of FULL_RECORD_ORDER) if (full[key] !== undefined) record[key] = full[key];
-      return record;
+      return withLegacyIdsIf(record, includes);
     });
   }
 
@@ -235,9 +239,9 @@ export function makeOccurrenceRepository({ pg }) {
 
   return {
     /** One occurrence by `permid`, or null when the cache has no row for it. */
-    async readHead(permid) {
+    async readHead(permid, { includes } = {}) {
       const { rows } = await pg.query(statement(' WHERE o.permid = $1'), [permid]);
-      return rows.length ? toOccurrence(rows[0]) : null;
+      return rows.length ? toOccurrence(rows[0], includes) : null;
     },
 
     /**
@@ -247,9 +251,10 @@ export function makeOccurrenceRepository({ pg }) {
      *
      * @param {{ ids?: string[],
      *   fields?: { collection?: string, taxon?: string, withinTaxon?: string, reference?: string },
-     *   page?: { limit?: number, cursor?: { permid: string, direction: 'next'|'prev' } } }} [criteria]
+     *   page?: { limit?: number, cursor?: { permid: string, direction: 'next'|'prev' } },
+     *   includes?: Set<string> }} [criteria]
      */
-    async readHeads({ ids, fields, page } = {}) {
+    async readHeads({ ids, fields, page, includes } = {}) {
       const values = [];
       const predicates = [];
       const bind = (value) => {
@@ -280,7 +285,7 @@ export function makeOccurrenceRepository({ pg }) {
       const { tail, order, finish } = pageQuery(values, predicates, 'o', page);
       const { rows } = await pg.query(statement(tail, order), values);
       const { pageRows, hasMore } = finish(rows);
-      return { records: pageRows.map(toOccurrence), hasMore };
+      return { records: pageRows.map((row) => toOccurrence(row, includes)), hasMore };
     },
 
     /**
@@ -288,9 +293,9 @@ export function makeOccurrenceRepository({ pg }) {
      * first (permid_no order), or null when the occurrence has no row.
      *
      * @param {string} occurrencePermid
-     * @param {{ ids?: string[], page?: object }} [criteria]
+     * @param {{ ids?: string[], page?: object, includes?: Set<string> }} [criteria]
      */
-    async readIdentifications(occurrencePermid, { ids, page } = {}) {
+    async readIdentifications(occurrencePermid, { ids, page, includes } = {}) {
       if (!(await occurrenceExists(occurrencePermid))) return null;
       const values = [occurrencePermid];
       const predicates = ['i.occurrence_permid = $1', IDENTIFICATION_HEAD];
@@ -301,7 +306,7 @@ export function makeOccurrenceRepository({ pg }) {
       const { tail, finish } = pageQuery(values, predicates, 'i', page);
       const { rows } = await pg.query(`${identificationSelect}${tail}`, values);
       const { pageRows, hasMore } = finish(rows);
-      return { records: await toIdentifications(pageRows), hasMore };
+      return { records: await toIdentifications(pageRows, includes), hasMore };
     },
 
     /**
@@ -310,15 +315,16 @@ export function makeOccurrenceRepository({ pg }) {
      *
      * @param {string} occurrencePermid
      * @param {string} permid
+     * @param {{ includes?: Set<string> }} [opts]
      */
-    async readIdentification(occurrencePermid, permid) {
+    async readIdentification(occurrencePermid, permid, { includes } = {}) {
       if (!(await occurrenceExists(occurrencePermid))) return null;
       const { rows } = await pg.query(
         `${identificationSelect} WHERE i.permid = $1 AND i.occurrence_permid = $2 AND ${IDENTIFICATION_HEAD} LIMIT 1`,
         [permid, occurrencePermid],
       );
       if (rows.length === 0) return null;
-      const [record] = await toIdentifications(rows);
+      const [record] = await toIdentifications(rows, includes);
       return record;
     },
   };

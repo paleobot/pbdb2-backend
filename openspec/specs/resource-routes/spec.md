@@ -151,7 +151,8 @@ The schema part of the aggregate SHALL be the same record the `schemas` list
 returns for that schema under the same include set ("Named includes"; the single
 read's default set is `{ primaryReference }`), and every character and state in it SHALL carry the
 fields its payload source declares, including a state's `quantitative`
-(`data-access`, "Schema aggregate tree read").
+(`data-access`, "Schema aggregate tree read"), except `legacyIDs`, which the schema, characters and
+states SHALL carry only with `include=legacyIDs` ("The `legacyIDs` include").
 
 #### Scenario: Reading a schema returns its tree
 
@@ -954,8 +955,8 @@ default set.
 
 #### Scenario: A route with no includes rejects the parameter
 
-- **WHEN** a client sends `include=primaryReference` to `GET /api/v1/references` or
-  `GET /api/v1/references/{permid}`
+- **WHEN** a client sends `include=primaryReference` to `GET /api/v1/specimens` or
+  `GET /api/v1/specimens/{permid}`
 - **THEN** the system responds with HTTP 400 naming `include` as unrecognized
 
 #### Scenario: The schema tree is not an include
@@ -963,7 +964,8 @@ default set.
 - **WHEN** a client sends `include=characters` to `GET /api/v1/schemas` or
   `GET /api/v1/schemas/{permid}`
 - **THEN** the system responds with HTTP 400 in the standard error shape
-- **AND** the error names `characters` and lists `additionalReferences` and `primaryReference`
+- **AND** the error names `characters` and lists `additionalReferences`, `primaryReference` and
+  `legacyIDs`
 
 ### Requirement: A reference's `citedBy` include
 
@@ -1053,3 +1055,70 @@ fail.
 
 - **WHEN** a reference is returned as RIS, singly or in a list
 - **THEN** the system responds with HTTP 200 and no tag carries a count or an `href`
+
+### Requirement: The `legacyIDs` include
+
+The API SHALL declare an include named `legacyIDs` on the `references`, `authorities`,
+`collections`, `schemas` and `occurrences` routes, and on the nested identification routes of an
+occurrence. It SHALL add one field, `legacyIDs`: the record's identifiers in the systems it was migrated from, as its payload
+source declares them. `taxa` has no such field and SHALL NOT declare the include.
+
+`legacyIDs` SHALL be in no read's default include set, single reads included. A record SHALL carry
+the field only when the request names it and the record has legacy IDs; a record with none SHALL have
+no `legacyIDs` key, with or without the include. When present the field SHALL be in the position its
+payload source declares.
+
+On a schema single read the include SHALL apply to the schema and to every character and state in its
+tree. A record filled into another by an include SHALL NOT carry `legacyIDs`.
+
+The include SHALL be served in CSV, where the `legacyIDs` columns SHALL appear only with it. RIS
+SHALL NOT export the field: a RIS list that names the include SHALL be refused with HTTP 400, like
+any include in RIS, and a RIS single read SHALL be unchanged by it. Its description SHALL say that a migrated record's permid already
+holds its Classic number, and name what it does not hold.
+
+#### Scenario: Absent by default
+
+- **WHEN** a client reads a reference, authority, collection, schema or occurrence that has legacy
+  IDs, singly, in a list or by `ids`, with no `include`
+- **THEN** no record has a `legacyIDs` key
+
+#### Scenario: Present when asked for
+
+- **WHEN** a client reads a reference migrated from PBot with `include=legacyIDs`, singly and in a
+  list
+- **THEN** the record carries `legacyIDs: { pbotID }` with its stored value, after every other field
+  its source declares
+
+#### Scenario: A record with no legacy IDs
+
+- **WHEN** a record that was not migrated is read with `include=legacyIDs`
+- **THEN** the system responds with HTTP 200 and the record has no `legacyIDs` key
+
+#### Scenario: A schema's tree
+
+- **WHEN** a client reads `GET /api/v1/schemas/{permid}?include=legacyIDs`
+- **THEN** the schema, and each character and state in its tree that has legacy IDs, carries
+  `legacyIDs`
+- **AND** without the include none of them does
+
+#### Scenario: A filled record does not carry it
+
+- **WHEN** a client reads authorities with `include=reference,legacyIDs`
+- **THEN** each authority that has `legacyIDs` carries it, and no filled `reference` does
+
+#### Scenario: CSV columns only with the include
+
+- **WHEN** references are returned as CSV with `include=legacyIDs`
+- **THEN** the header has `legacyIDs.oldpbdbID` and `legacyIDs.pbotID`
+- **AND** without the include the header has no column beginning `legacyIDs.`
+
+#### Scenario: RIS does not export it
+
+- **WHEN** a client requests the references list as RIS with `include=legacyIDs`
+- **THEN** the system responds with HTTP 400 naming `include=legacyIDs`
+- **AND** a single reference as RIS is the same with and without the include
+
+#### Scenario: Taxa do not declare it
+
+- **WHEN** a client sends `GET /api/v1/taxa?include=legacyIDs`
+- **THEN** the system responds with HTTP 400 naming `legacyIDs` and listing `containingTaxa`

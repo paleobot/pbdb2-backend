@@ -71,7 +71,8 @@
  *   names the target. A dotted path (`identification.reference`) walks through object properties
  *   of the source to the link; an array is allowed only at its end. The link-include wrapper
  *   (link-includes.js) replaces each stub with the target's record. Absent for an include the
- *   resource's repository builds itself (`containingTaxa`).
+ *   resource's repository builds itself (`containingTaxa`), or a stored field it leaves out unless
+ *   asked (`legacyIDs`, legacy-ids.js).
  * @property {string} [targetInclude]  an include OF THE LINK'S TARGET: the link stays a stub, and
  *   the field that include is named for is added to it, from the target read with it
  *   (`acceptedTaxon.containingTaxa` adds the taxon's `containingTaxa` to the `acceptedTaxon` stub).
@@ -90,6 +91,7 @@ import { collectionSource } from '../../../payloadSchemas/collection.schema.js';
 import { PUBLICATION_TYPES, referenceSource } from '../../../payloadSchemas/reference.schema.js';
 import { schemaSource } from '../../../payloadSchemas/schema.schema.js';
 import { occurrenceSource } from '../../../payloadSchemas/occurrence.schema.js';
+import { LEGACY_IDS_INCLUDE } from './legacy-ids.js';
 import { CITED_BY_RELATIONS } from './reference-citations.js';
 
 /**
@@ -257,6 +259,7 @@ export const RESOURCE_DESCRIPTORS = {
         csv: true,
         singleDefault: true,
       },
+      legacyIDs: LEGACY_IDS_INCLUDE,
     },
     // CSV columns: the source's, then the four counts `include=citedBy` adds
     // (`citedBy.<group>.count`; the `href`s have no column). A CSV without the
@@ -291,6 +294,7 @@ export const RESOURCE_DESCRIPTORS = {
         singleDefault: true,
         csv: true,
       },
+      legacyIDs: LEGACY_IDS_INCLUDE,
     },
     filters: {
       reference: {
@@ -316,7 +320,7 @@ export const RESOURCE_DESCRIPTORS = {
       },
     },
     children: [{ table: 'additional_collection_refs', fk: 'collection_id' }],
-    includes: REFERENCE_INCLUDES,
+    includes: { ...REFERENCE_INCLUDES, legacyIDs: LEGACY_IDS_INCLUDE },
     filters: { reference: citesPrimaryOrAdditional('additional_collection_refs') },
   },
   schemas: {
@@ -326,7 +330,7 @@ export const RESOURCE_DESCRIPTORS = {
     children: [{ table: 'additional_schema_refs', fk: 'schema_id' }],
     // The same includes as collections, so the two stay alike. Schemas offer no
     // CSV, so `csv` has no effect here.
-    includes: REFERENCE_INCLUDES,
+    includes: { ...REFERENCE_INCLUDES, legacyIDs: LEGACY_IDS_INCLUDE },
     filters: { reference: citesPrimaryOrAdditional('additional_schema_refs') },
   },
   // `taxa` carries NO `jsonbColumn`: it is a derived table of typed columns. It
@@ -363,7 +367,7 @@ export const RESOURCE_DESCRIPTORS = {
   // component, while the descriptor `links` drive SQL projection and `href`s
   // (occurrence-includes design D6). Each include is named for the path it adds
   // to: three fill a link, `acceptedTaxon.containingTaxa` adds only the chain to
-  // its stub (D3a). None is in a default set (a page can cite 650 collections
+  // its stub (D3a), and `legacyIDs` is a column. None is in a default set (a page can cite 650 collections
   // and 829 taxa).
   occurrences: {
     table: 'occurrences',
@@ -396,6 +400,7 @@ export const RESOURCE_DESCRIPTORS = {
         link: 'acceptedTaxon',
         targetInclude: 'containingTaxa',
       },
+      legacyIDs: LEGACY_IDS_INCLUDE,
     },
     links: {
       collection: { target: 'collections', on: 'id', via: 'collection_id' },

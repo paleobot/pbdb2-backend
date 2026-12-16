@@ -16,7 +16,8 @@ On a schema single read the include SHALL apply to the schema and to every chara
 tree. A record filled into another by an include SHALL NOT carry `legacyIDs`.
 
 The include SHALL be served in CSV, where the `legacyIDs` columns SHALL appear only with it. RIS
-output SHALL be unchanged by it. Its description SHALL say that a migrated record's permid already
+SHALL NOT export the field: a RIS list that names the include SHALL be refused with HTTP 400, like
+any include in RIS, and a RIS single read SHALL be unchanged by it. Its description SHALL say that a migrated record's permid already
 holds its Classic number, and name what it does not hold.
 
 #### Scenario: Absent by default
@@ -54,6 +55,12 @@ holds its Classic number, and name what it does not hold.
 - **WHEN** references are returned as CSV with `include=legacyIDs`
 - **THEN** the header has `legacyIDs.oldpbdbID` and `legacyIDs.pbotID`
 - **AND** without the include the header has no column beginning `legacyIDs.`
+
+#### Scenario: RIS does not export it
+
+- **WHEN** a client requests the references list as RIS with `include=legacyIDs`
+- **THEN** the system responds with HTTP 400 naming `include=legacyIDs`
+- **AND** a single reference as RIS is the same with and without the include
 
 #### Scenario: Taxa do not declare it
 

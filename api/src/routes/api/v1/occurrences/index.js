@@ -20,11 +20,12 @@
  * There is NO STUB: a stub of two million fossils would be a fiction, so with no
  * database every read answers 503.
  *
- * The list and the single read accept four includes, none by default
+ * The list and the single read accept five includes, none by default
  * (occurrence-reads, "Occurrence includes"; openspec/changes/occurrence-includes/design.md):
- * `collection`, `reference`, `identification.reference` and
- * `acceptedTaxon.containingTaxa`. The first three fill their link with the
- * target's record as the target's own list serves it; the last keeps the
+ * `collection`, `reference`, `identification.reference`,
+ * `acceptedTaxon.containingTaxa` and `legacyIDs` (lib/legacy-ids.js, which the nested
+ * identification reads accept too). The first three fill their link with the
+ * target's record as the target's own list serves it; the fourth keeps the
  * `acceptedTaxon` stub and adds the taxon's `containingTaxa` to it. The
  * repository is wrapped by
  * `withLinkIncludes`, whose targets are the collections, references and taxa
@@ -38,10 +39,15 @@ import { descriptorFor } from '../../../../lib/resource-tables.js';
 import { addHref, groupBase, hydrateLinkHrefs, hydrateSourceLinks } from '../../../../lib/link-hydration.js';
 import { withLinkIncludes } from '../../../../lib/link-includes.js';
 import { targetReads } from '../../../../lib/target-reads.js';
+import { collectIncludes } from '../../../../lib/list-filters.js';
+import { LEGACY_IDS_INCLUDE } from '../../../../lib/legacy-ids.js';
 import { identificationSource } from '../../../../../../payloadSchemas/identification.schema.js';
 
 const TYPE = 'occurrence';
 const IDENTIFICATION_TYPE = 'identification';
+
+/** The nested identification reads' one include, in neither default set. */
+const IDENTIFICATION_INCLUDES = { legacyIDs: LEGACY_IDS_INCLUDE };
 
 const OCCURRENCE_PARAM = { type: 'string', description: 'The permid of the occurrence' };
 
@@ -121,7 +127,7 @@ export default async function occurrences(fastify) {
   // handler, driven by the occurrence's own reader. An unknown occurrence is a 404.
   fastify.get(
     '/:permid/identifications',
-    { schema: { params: NESTED_LIST_PARAMS, ...listRouteSchema({ component: 'Identification' }) } },
+    { schema: { params: NESTED_LIST_PARAMS, ...listRouteSchema({ component: 'Identification', includes: IDENTIFICATION_INCLUDES }) } },
     async (request, reply) => {
       const { permid } = request.params;
       const nested = occurrences && {
@@ -133,6 +139,7 @@ export default async function occurrences(fastify) {
       };
       const handler = listReadHandler(fastify, {
         type: IDENTIFICATION_TYPE, stub: noDatabase, repository: nested, hydrate: hydrateIdentification,
+        includes: IDENTIFICATION_INCLUDES,
       });
       return handler(request, reply);
     },
@@ -140,11 +147,13 @@ export default async function occurrences(fastify) {
 
   fastify.get(
     '/:permid/identifications/:identificationPermid',
-    { schema: { ...singleRouteSchema({ component: 'Identification' }), params: NESTED_SINGLE_PARAMS } },
+    { schema: { ...singleRouteSchema({ component: 'Identification', includes: IDENTIFICATION_INCLUDES }), params: NESTED_SINGLE_PARAMS } },
     async (request, reply) => {
       const { permid, identificationPermid } = request.params;
       if (!occurrences) noDatabase();
-      const record = await occurrences.readIdentification(permid, identificationPermid);
+      const record = await occurrences.readIdentification(permid, identificationPermid, {
+        includes: collectIncludes(request.query),
+      });
       if (!record) {
         throw fastify.httpErrors.notFound(
           `No ${IDENTIFICATION_TYPE} with permid '${identificationPermid}' of ${TYPE} '${permid}'`,

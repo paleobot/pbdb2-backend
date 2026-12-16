@@ -107,14 +107,15 @@ whole result.
 
 - **WHEN** the document's `GET /api/v1/authorities` and `GET /api/v1/authorities/{permid}`
   operations are read
-- **THEN** each lists `include` with the item enum `reference`
+- **THEN** each lists `include` with the item enum `reference`, `legacyIDs`
 - **AND** only the single read's description says `reference` is in its default include set
 
 #### Scenario: Collections and schemas document the reference includes
 
 - **WHEN** the document's `GET /api/v1/collections`, `GET /api/v1/collections/{permid}`,
   `GET /api/v1/schemas` and `GET /api/v1/schemas/{permid}` operations are read
-- **THEN** each lists `include` with the item enum `primaryReference`, `additionalReferences`
+- **THEN** each lists `include` with the item enum `primaryReference`, `additionalReferences`,
+  `legacyIDs`
 - **AND** only the single reads' descriptions say `primaryReference` is in their default include
   set
 
@@ -123,7 +124,7 @@ whole result.
 - **WHEN** the document's `GET /api/v1/occurrences` and `GET /api/v1/occurrences/{permid}`
   operations are read
 - **THEN** each lists `include` with the item enum `collection`, `reference`,
-  `identification.reference`, `acceptedTaxon.containingTaxa`
+  `identification.reference`, `acceptedTaxon.containingTaxa`, `legacyIDs`
 - **AND** neither description names a default include set
 
 #### Scenario: A CSV list documents both formats
@@ -151,6 +152,14 @@ whole result.
 
 - **WHEN** the document's `GET /api/v1/authorities` and `GET /api/v1/collections/{permid}` operations are read
 - **THEN** neither 200 response has `application/x-research-info-systems` content
+
+#### Scenario: legacyIDs is documented as opt-in everywhere
+
+- **WHEN** the document's list and single-read operations for references, authorities, collections,
+  schemas, occurrences and an occurrence's identifications are read
+- **THEN** each lists `legacyIDs` among its `include` names, and none says it is in the default
+  include set
+- **AND** its description says the permid already holds a migrated record's Classic number
 
 ### Requirement: The document covers exactly the operations a client can rely on
 
@@ -192,7 +201,8 @@ transformed for publication:
   declarations naming the same target with different labels SHALL make generation fail. When an
   include fills links into a target (`reference` on authorities fills `ReferenceLink`, `collection` on
   occurrences fills `CollectionLink`), that target's link component SHALL also carry every property
-  of the target's published component as optional, with its `required` list unchanged, so that one
+  of the target's published component as optional, except a field that only one of the target's own
+  includes adds (`legacyIDs`, `citedBy`), with its `required` list unchanged, so that one
   component describes the link with and without the include; its description SHALL say the extra
   fields appear only when the link is included. When an include only adds a target include's field
   to links into a target (`acceptedTaxon.containingTaxa` adds `containingTaxa` to `TaxonLink`), the
@@ -224,8 +234,8 @@ Descriptions SHALL NOT name tables or columns.
 #### Scenario: A filled link's component carries the target's fields
 
 - **WHEN** the published `ReferenceLink` component is read
-- **THEN** it has `permid`, `title`, `publicationType`, `authors`, `publicationYear`, `doi` and
-  `legacyIDs` among its properties
+- **THEN** it has `permid`, `title`, `publicationType`, `authors`, `publicationYear` and `doi` among
+  its properties, and neither `legacyIDs` nor `citedBy`
 - **AND** its `required` list is the same as without the include
 
 #### Scenario: A collection link carries its target's fields; a taxon link only the added chain
@@ -240,6 +250,11 @@ Descriptions SHALL NOT name tables or columns.
 
 - **WHEN** the published `AuthorityLink` component is read
 - **THEN** its properties are only `permid`, `citation` and `href`
+
+#### Scenario: An opt-in field says when it appears
+
+- **WHEN** the `legacyIDs` property of a published component that has one is read
+- **THEN** it is not required, and its description says it is present only with `include=legacyIDs`
 
 ### Requirement: Responses conform to the published schemas without being reshaped
 

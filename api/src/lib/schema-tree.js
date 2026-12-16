@@ -21,6 +21,7 @@
 import { merge } from '../../../payloadSchemas/lib/storage.js';
 import { characterSource } from '../../../payloadSchemas/character.schema.js';
 import { stateSource } from '../../../payloadSchemas/state.schema.js';
+import { withLegacyIdsIf } from './legacy-ids.js';
 
 const SCHEMA_CHARACTERS_QUERY = `
 WITH RECURSIVE
@@ -92,18 +93,25 @@ const sortedNodes = (entries) => entries.sort(byOrder).map((e) => e.node);
 
 /**
  * Merge the flat character/state rows through their sources and nest them.
- * Each node's linkage and sort order is kept beside it, not in it.
+ * Each node's linkage and sort order is kept beside it, not in it. A node carries
+ * `legacyIDs` only when the include set names it: one name covers the whole tree.
  */
-function assemble(row) {
+function assemble(row, includes) {
   const chars = new Map();
   for (const c of row.characters) {
-    const node = merge(characterSource, { jsonb: c.payload, columns: { permid: c.permid } });
+    const node = withLegacyIdsIf(
+      merge(characterSource, { jsonb: c.payload, columns: { permid: c.permid } }),
+      includes,
+    );
     chars.set(c.id, { node, parentCharacterId: c.parentCharacterId, sortOrder: c.sortOrder, characters: [], states: [] });
   }
 
   const states = new Map();
   for (const s of row.states) {
-    const node = merge(stateSource, { jsonb: s.payload, columns: { permid: s.permid, quantitative: s.quantitative } });
+    const node = withLegacyIdsIf(
+      merge(stateSource, { jsonb: s.payload, columns: { permid: s.permid, quantitative: s.quantitative } }),
+      includes,
+    );
     states.set(s.id, {
       node, parentCharacterId: s.parentCharacterId, parentStateId: s.parentStateId, sortOrder: s.sortOrder, states: [],
     });
@@ -137,10 +145,11 @@ function assemble(row) {
  *
  * @param {{ query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> }} pg
  * @param {string} permid
+ * @param {{ includes?: Set<string> }} [opts]  the single read's include set
  * @returns {Promise<object[]>}
  */
-export async function readSchemaCharacters(pg, permid) {
+export async function readSchemaCharacters(pg, permid, { includes } = {}) {
   const { rows } = await pg.query(SCHEMA_CHARACTERS_QUERY, [permid]);
   if (rows.length === 0) return [];
-  return assemble(rows[0]);
+  return assemble(rows[0], includes);
 }

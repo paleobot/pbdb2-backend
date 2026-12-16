@@ -79,7 +79,7 @@ const REFS = [
 // The include targets' rows. COL-1-00's primary is ref 1 and its additional refs 1 and 2.
 const place = { toponym: { administrativeArea: { admin0: 'US', admin1: 'US-MT' } }, scale: 'outcrop' };
 const COLLECTION_HEADS = [
-  { id: '101', permid: 'COL-1-00', payload: { name: 'A quarry', location: place }, location: null, reference_id: '1' },
+  { id: '101', permid: 'COL-1-00', payload: { name: 'A quarry', location: place, legacyIDs: { oldpbdbID: '1' } }, location: null, reference_id: '1' },
 ];
 const COLLECTION_CHILD_ROWS = [{ parent: '101', id: '30', reference_id: '1' }, { parent: '101', id: '31', reference_id: '2' }];
 const REFERENCE_HEADS = [
@@ -231,7 +231,7 @@ test('an occurrence single read: field order, lifted ranks, two references, abun
   const { data } = body;
 
   assert.deepEqual(Object.keys(data), [
-    'permid', 'collection', 'reference', 'identification', 'acceptedTaxon', 'plantOrgans', 'abundance', 'legacyIDs',
+    'permid', 'collection', 'reference', 'identification', 'acceptedTaxon', 'plantOrgans', 'abundance',
   ]);
   assert.deepEqual(Object.keys(data.identification), [
     'permid', 'href', 'name', 'genus', 'species', 'taxon', 'reference',
@@ -250,7 +250,54 @@ test('an occurrence single read: field order, lifted ranks, two references, abun
   assert.deepEqual(data.identification.taxon, { permid: 'TXN-2-00', name: 'Dielasma junior', href: `${BASE}/api/v1/taxa/TXN-2-00` });
   assert.deepEqual(data.acceptedTaxon, { permid: 'TXN-1-00', name: 'Dielasma senior', href: `${BASE}/api/v1/taxa/TXN-1-00` });
   assert.deepEqual(data.abundance, { value: '4', unit: 'specimens' }, 'value and unit only');
-  assert.deepEqual(data.legacyIDs, { oldpbdbID: '131786' });
+});
+
+test('legacyIDs comes only with its include, last, on occurrences and their identifications', async (t) => {
+  const instance = app(t);
+  const read = async (url, include = '') => (await get(instance, `${url}${include}`)).json();
+  const ASK = '?include=legacyIDs';
+
+  for (const url of ['/api/v1/occurrences', `/api/v1/occurrences/${OCC}`, NESTED_LIST, NESTED_SINGLE]) {
+    const { data } = await read(url);
+    for (const record of [data].flat()) assert.equal('legacyIDs' in record, false, url);
+  }
+
+  const single = await read(`/api/v1/occurrences/${OCC}`, ASK);
+  assertEnvelope('single', 'Occurrence', single);
+  assert.deepEqual(single.data.legacyIDs, { oldpbdbID: '131786' });
+  assert.equal(Object.keys(single.data).at(-1), 'legacyIDs');
+  assert.equal('legacyIDs' in single.data.identification, false, 'not on the embedded winner');
+  const [item] = (await read('/api/v1/occurrences', `${ASK}&ids=${OCC}`)).data;
+  assert.deepEqual(item, single.data);
+
+  // A migrated occurrence keeps it; one with no Classic number has no key.
+  const orphan = await read(`/api/v1/occurrences/${ORPHAN}`, ASK);
+  assert.equal('legacyIDs' in orphan.data, false);
+
+  // A reidentification's Classic numbers are nowhere else.
+  const winner = await read(NESTED_SINGLE, ASK);
+  assertEnvelope('single', 'Identification', winner);
+  assert.deepEqual(winner.data.legacyIDs, { oldpbdbID: '131786', oldpbdbReidID: '3' });
+  assert.equal(Object.keys(winner.data).at(-1), 'legacyIDs');
+  const nested = await read(NESTED_LIST, ASK);
+  assertEnvelope('list', 'Identification', nested);
+  assert.deepEqual(nested.data[1], winner.data);
+
+  const bad = await get(instance, `${NESTED_LIST}?include=reference`);
+  assert.equal(bad.statusCode, 400);
+  assert.match(bad.json().error.message, /unknown name `reference`; this route accepts: `legacyIDs`$/);
+});
+
+test('an included legacyIDs does not reach a filled record, and has a CSV column', async (t) => {
+  const instance = app(t);
+  const [filled] = (await get(instance, '/api/v1/occurrences?include=collection,legacyIDs')).json().data;
+  assert.deepEqual(filled.legacyIDs, { oldpbdbID: '131786' });
+  assert.equal(filled.collection.name, 'A quarry');
+  assert.equal('legacyIDs' in filled.collection, false);
+
+  const csv = readCsv((await get(instance, '/api/v1/occurrences?include=collection,legacyIDs&limit=5', { accept: 'text/csv' })).body);
+  assert.deepEqual(csv.header.filter((name) => name.includes('legacyIDs')), ['legacyIDs.oldpbdbID']);
+  assert.equal(csv.records[0]['legacyIDs.oldpbdbID'], '131786');
 });
 
 test('an orphan taxon is its permid alone, with no href, and has no accepted taxon', async (t) => {
@@ -281,7 +328,7 @@ test('an occurrence\'s identifications: the root first, each a full record with 
   assert.deepEqual(body.data.map((r) => r.permid), [OCC, WINNER]);
 
   const [root, winner] = body.data;
-  assert.deepEqual(Object.keys(winner), ['permid', 'name', 'identification', 'taxon', 'reference', 'comments', 'legacyIDs']);
+  assert.deepEqual(Object.keys(winner), ['permid', 'name', 'identification', 'taxon', 'reference', 'comments']);
   assert.equal(winner.name, 'Dielasma cf. bovidens');
   assert.deepEqual(winner.identification.species, { resolution: 'cf.', name: 'bovidens' }, 'the ranks stay nested');
   assert.equal(winner.taxon.href, `${BASE}/api/v1/taxa/TXN-2-00`);
@@ -379,12 +426,12 @@ test('the description documents four occurrence GETs, the four link filters and 
   assert.match(params.reference.description, /`reference`.*`identification\.reference`.*not a superseded/s);
   assert.equal(params.withinTaxon.schema.pattern, '^TXN-\\d+-\\d{2}$');
   const nested = doc.paths['/api/v1/occurrences/{permid}/identifications'].get.parameters.map((p) => p.name);
-  assert.deepEqual(nested.sort(), ['cursor', 'ids', 'limit', 'permid']);
+  assert.deepEqual(nested.sort(), ['cursor', 'ids', 'include', 'limit', 'permid']);
   assert.ok(doc.components.schemas.Occurrence && doc.components.schemas.Identification && doc.components.schemas.CollectionLink);
 });
 
 test('occurrence CSV columns come from the occurrence source, with no href', async (t) => {
-  const names = csvColumns(occurrenceSource).map((c) => c.name);
+  const names = csvColumns(occurrenceSource).map((c) => c.name).filter((name) => !name.startsWith('legacyIDs.'));
   for (const column of [
     'identification.name', 'identification.taxon.permid', 'identification.taxon.name',
     'identification.reference.permid', 'acceptedTaxon.name', 'collection.name', 'abundance.value',
@@ -494,7 +541,7 @@ test('the two reference includes are filled independently, from one references r
   assert.deepEqual(reads[0].values[0].toSorted(), ['REF-1-00', 'REF-2-00']);
 });
 
-test('a null accepted taxon stays null, and an undeclared include is a 400 listing the four', async (t) => {
+test('a null accepted taxon stays null, and an undeclared include is a 400 listing the five', async (t) => {
   const instance = app(t);
   const orphan = (await get(instance, `/api/v1/occurrences/${ORPHAN}?include=acceptedTaxon.containingTaxa`)).json();
   assertEnvelope('single', 'Occurrence', orphan);
@@ -506,7 +553,7 @@ test('a null accepted taxon stays null, and an undeclared include is a 400 listi
     assert.equal(
       res.json().error.message,
       '`include` has an unknown name `identification.taxon.containingTaxa`; this route accepts: ' +
-        INCLUDES.map((n) => `\`${n}\``).join(', '),
+        [...INCLUDES, 'legacyIDs'].map((n) => `\`${n}\``).join(', '),
     );
   }
 });

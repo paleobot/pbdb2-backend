@@ -24,7 +24,8 @@ read from the derived `occurrences` table and carries, in this order:
 - `abundance`: `{ value, unit }` from the occurrence's current, non-removed
   abundance (each key absent when not recorded), or `null` when there is none;
 - `legacyIDs`: `{ oldpbdbID }`, the Classic `occurrence_no` as a string, when the
-  occurrence was migrated.
+  occurrence was migrated and the read's include set has `legacyIDs`
+  (`resource-routes`, "The `legacyIDs` include"); absent otherwise.
 
 `meta.type` SHALL be `occurrence`. The representation SHALL NOT expose internal
 serial ids, `winning_identification_id`, the abundance's own permid, reference or
@@ -37,7 +38,8 @@ nothing writes it, and an occurrence whose root is removed has no row.
 - **THEN** the system responds with HTTP 200 in the standard envelope
 - **AND** `meta.type` is `occurrence`
 - **AND** `data` carries `permid`, `collection`, `reference`, `identification`,
-  `acceptedTaxon` and `abundance`, in that order, with `legacyIDs` last
+  `acceptedTaxon` and `abundance`, in that order, and no `legacyIDs`
+- **AND** with `include=legacyIDs`, `legacyIDs` is last
 
 #### Scenario: Occurrence not found
 
@@ -297,8 +299,12 @@ The system SHALL serve, read-only, under each occurrence:
 
 `meta.type` SHALL be `identification`. The full record SHALL be the identification
 read through its payload source: `permid`, `taxon`, `reference`, the stored
-`identification` rank block, `plantOrgans`, `comments` and `legacyIDs`, plus the
-formatted `name`. The ranks stay under `identification` here, as stored.
+`identification` rank block, `plantOrgans` and `comments`, plus the formatted
+`name`, and `legacyIDs` when the read's include set has it. The ranks stay under
+`identification` here, as stored.
+
+Both routes SHALL accept one include name, `legacyIDs` (`resource-routes`, "The
+`legacyIDs` include"), in neither read's default include set.
 
 Both routes SHALL answer HTTP 404 when the occurrence does not exist. The single read
 SHALL answer HTTP 404 when the identification does not exist or belongs to a
@@ -315,7 +321,7 @@ CSV.
 
 - **WHEN** a client sends GET to one identification of an occurrence
 - **THEN** `data` carries `permid`, `name`, `identification`, `taxon`, `reference`,
-  and, when recorded, `plantOrgans`, `comments` and `legacyIDs`
+  and, when recorded, `plantOrgans` and `comments`, and no `legacyIDs`
 
 #### Scenario: An identification of another occurrence
 
@@ -332,6 +338,12 @@ CSV.
 
 - **WHEN** a client sends the identifications list with `Accept: text/csv`
 - **THEN** the system responds with HTTP 406
+
+#### Scenario: A reidentification's Classic numbers
+
+- **WHEN** a reidentification migrated from Classic is read with `include=legacyIDs`, singly or in
+  its occurrence's list
+- **THEN** it carries `legacyIDs: { oldpbdbID, oldpbdbReidID }`
 
 ### Requirement: Occurrence responses conform to their published schemas
 
@@ -424,7 +436,7 @@ columns, and no column holding the `href`.
 ### Requirement: Occurrence includes
 
 The occurrence list (including an `ids` read and a CSV list) and the single occurrence read SHALL
-accept four include names ("Named includes", `resource-routes`):
+accept five include names ("Named includes", `resource-routes`):
 
 - `collection`: `collection` is filled with the collection's record;
 - `reference`: `reference`, the root identification's reference, is filled with the reference's
@@ -432,14 +444,16 @@ accept four include names ("Named includes", `resource-routes`):
 - `identification.reference`: the `reference` inside the embedded `identification`, the winning
   identification's reference, is filled with the reference's record;
 - `acceptedTaxon.containingTaxa`: the accepted taxon's `containingTaxa` chain is added to the
-  `acceptedTaxon` stub, which is otherwise unchanged.
+  `acceptedTaxon` stub, which is otherwise unchanged;
+- `legacyIDs`: the occurrence's `legacyIDs` is added ("The `legacyIDs` include",
+  `resource-routes`).
 
 Each filled link, and the added chain, SHALL be as described in "A filled link is its target's
 list record, and a target include adds one field" (`reference-enrichment`). A link that is `null`
 SHALL stay `null`. An `acceptedTaxon` whose permid has no taxa row gets no chain.
 
 The default include set of the list and of the single read SHALL be empty: with no `include`, an
-occurrence read is unchanged by this requirement.
+occurrence read carries stub links, no chain and no `legacyIDs`.
 
 There SHALL be no include for the identified taxon's chain. The chain of `identification.taxon` is
 always the chain of `acceptedTaxon`, because every name in a taxon concept has its concept's
@@ -493,4 +507,4 @@ When both are requested, the references they cite SHALL be read together in one 
 
 - **WHEN** a client sends `GET /api/v1/occurrences?include=identification.taxon.containingTaxa`
 - **THEN** the system responds with HTTP 400 in the standard error shape
-- **AND** the error lists the four declared names
+- **AND** the error lists the five declared names

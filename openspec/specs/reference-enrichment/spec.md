@@ -194,8 +194,9 @@ declared in the authority payload source as
 `link({ target: "references", label: "title" })` and resolved by the
 `referencePermid` codec.
 
-Authorities SHALL declare one include name, `reference` ("Named includes",
-`resource-routes`). Its content is the full referenced record.
+Authorities SHALL declare the include name `reference` ("Named includes",
+`resource-routes`), whose content is the full referenced record, beside
+`legacyIDs` ("The `legacyIDs` include").
 
 When `reference` is not in the read's include set, the value SHALL be the link
 stub `{ title, permid, href }`:
@@ -205,9 +206,10 @@ stub `{ title, permid, href }`:
 - `href` is `<base>/api/v1/references/{permid}`, where `<base>` is the public base URL.
 
 When `reference` is in the read's include set, the value SHALL be the referenced
-reference's record exactly as `GET /api/v1/references/{permid}` returns it as
-`data` (every field of the reference source's `out` variant that the record holds,
-`legacyIDs` included), plus `href`. No field SHALL be renamed or left out. An
+reference's record exactly as the references list returns it
+(`GET /api/v1/references?ids={permid}`: every field of the reference source's
+`out` variant that the record holds, except `legacyIDs`), plus `href`. No other
+field SHALL be renamed or left out. An
 untitled reference SHALL have no `title` key, as its stub has none.
 
 The single read's default include set SHALL be `{ reference }`: `GET
@@ -236,8 +238,9 @@ or without the include. Authorities SHALL declare no descriptor `links`.
 #### Scenario: The list fills the reference on request
 
 - **WHEN** the authorities list is read with `include=reference`
-- **THEN** each item's `reference`, without its `href`, equals the `data` of
-  `GET /api/v1/references/{permid}` for its `permid`
+- **THEN** each item's `reference`, without its `href`, equals the one item of
+  `GET /api/v1/references?ids={permid}` for its `permid`
+- **AND** it has no `legacyIDs`
 - **AND** it carries `href` as the stub does
 
 #### Scenario: The single read fills the reference by default
@@ -285,9 +288,9 @@ Both declare them the same way, in their payload sources. `primaryReference` is
 Neither collections nor schemas SHALL declare descriptor `links`. The two SHALL
 stay alike: the answer on the reference model applies to both.
 
-Collections and schemas SHALL each declare two include names ("Named includes",
-`resource-routes`), one per field: `primaryReference` and
-`additionalReferences`.
+Collections and schemas SHALL each declare two reference includes ("Named
+includes", `resource-routes`), one per field: `primaryReference` and
+`additionalReferences`, beside `legacyIDs` ("The `legacyIDs` include").
 
 When a field's include is not in the read's include set, the field SHALL carry
 link stubs. `primaryReference` SHALL be an object `{ title, permid, href }` of the
@@ -297,10 +300,10 @@ none. `additionalReferences` SHALL be an array of those objects with soft-remove
 references omitted, and it SHALL be `[]` when there are none.
 
 When a field's include is in the read's include set, each stub in that field
-SHALL instead be the referenced reference's record exactly as
-`GET /api/v1/references/{permid}` returns it as `data` (every field of the
-reference source's `out` variant that the record holds, `legacyIDs` included),
-plus `href`. No field SHALL be renamed or left out, and an untitled reference
+SHALL instead be the referenced reference's record exactly as the references list
+returns it (`GET /api/v1/references?ids={permid}`: every field of the reference
+source's `out` variant that the record holds, except `legacyIDs`), plus `href`.
+No other field SHALL be renamed or left out, and an untitled reference
 SHALL have no `title` key. Filling SHALL NOT change which items
 `additionalReferences` holds, their number or their order: a `null` primary stays
 `null`, and soft-removed additional references stay omitted.
@@ -335,8 +338,8 @@ Whether order is real data awaits the collection reference model
 
 - **WHEN** a collection with a live primary reference is read by `permid`, with or
   without `include=primaryReference`
-- **THEN** `data.primaryReference`, without its `href`, equals the `data` of
-  `GET /api/v1/references/{permid}` for its `permid`
+- **THEN** `data.primaryReference`, without its `href`, equals the one item of
+  `GET /api/v1/references?ids={permid}` for its `permid`
 - **AND** it carries `href` as the stub does
 - **AND** `data.additionalReferences` holds stubs
 - **AND** both responses have the same `data`
@@ -351,7 +354,7 @@ Whether order is real data awaits the collection reference model
 
 - **WHEN** the collections list is read with `include=additionalReferences`
 - **THEN** each item of each record's `additionalReferences`, without its `href`,
-  equals the `data` of `GET /api/v1/references/{permid}` for its `permid`
+  equals the one item of `GET /api/v1/references?ids={permid}` for its `permid`
 - **AND** each record's `additionalReferences` has the same length and order as
   without the include
 - **AND** `primaryReference` is still a stub
@@ -521,7 +524,9 @@ include>`), with every `href` the target route adds inside it (each chain entry'
 its own fields and `href`; nothing else of the target's record is added.
 
 The target's single-read default include set SHALL NOT apply to a filled record: filling is one
-level deep, so a filled collection's `primaryReference` is a stub.
+level deep, so a filled collection's `primaryReference` is a stub. Nor SHALL a filled record carry a
+field that only one of the target's includes adds (`legacyIDs`, a reference's `citedBy`), even when
+the request names that include for the citing record.
 
 A link include SHALL reach a link that is a property of an object embedded in the record
 (`identification.reference` on occurrences); an embedded object that is `null` or absent SHALL be
@@ -550,3 +555,8 @@ return SHALL leave its stub in place, with no field added.
 
 - **WHEN** a page of occurrences is read with `include=reference,identification.reference`
 - **THEN** the references both fields cite are read in one read of the references' current heads
+
+#### Scenario: The citing record's own includes do not reach a filled record
+
+- **WHEN** an occurrence is read with `include=collection,legacyIDs`
+- **THEN** the occurrence carries `legacyIDs`, and its `collection` does not

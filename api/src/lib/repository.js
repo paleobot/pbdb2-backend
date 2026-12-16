@@ -31,6 +31,7 @@ import { descriptorFor, targetFor } from './resource-tables.js';
 import { DEFAULT_LIMIT } from './list-filters.js';
 import { filterOp } from './field-filter-ops.js';
 import { BACKWARD, permidNumber } from './cursor.js';
+import { withLegacyIdsIf } from './legacy-ids.js';
 
 const HEAD_FILTER = 'succeeded_by_id IS NULL AND NOT COALESCE(removed, false)';
 
@@ -174,7 +175,8 @@ export function linkProjections(links, qualifier) {
  * @param {object} pg
  * @param {object} source  annotated payload source
  * @param {{ table: string, fk: string }[]} children
- * @returns {(rows: object[]) => Promise<object[]>}
+ * @returns {(rows: object[], includes?: Set<string>) => Promise<object[]>}  the records, with
+ *   `legacyIDs` only when the include set names it (legacy-ids.js)
  */
 function sourceRecords(pg, source, children) {
   const codecSources = collectCodecSources(source);
@@ -189,7 +191,7 @@ function sourceRecords(pg, source, children) {
     };
   });
 
-  return async (rows) => {
+  return async (rows, includes) => {
     if (rows.length === 0) return [];
     const ids = rows.map((row) => row.id);
     const childRows = {};
@@ -223,7 +225,7 @@ function sourceRecords(pg, source, children) {
       const own = Object.fromEntries(
         Object.entries(childRows).map(([table, byParent]) => [table, byParent.get(String(row.id)) ?? []]),
       );
-      return merge(source, { jsonb: row.payload, columns: row, children: own }, ctx);
+      return withLegacyIdsIf(merge(source, { jsonb: row.payload, columns: row, children: own }, ctx), includes);
     });
   };
 }
@@ -273,14 +275,16 @@ export function makeReadRepository({ pg, table, jsonbColumn, filters = {}, sourc
      * version (missing lineage, superseded head, or soft-removed head).
      *
      * @param {string} permid
+     * @param {{ includes?: Set<string> }} [opts]  the read's include set; only `legacyIDs` is this
+     *   repository's own, and the rest are its wrappers'
      */
-    async readHead(permid) {
+    async readHead(permid, { includes } = {}) {
       const { rows } = await pg.query(
         `${select} WHERE permid = $1 AND ${HEAD_FILTER} LIMIT 1`,
         [permid],
       );
       if (!rows.length) return null;
-      const [record] = await toRecords(rows);
+      const [record] = await toRecords(rows, includes);
       return record;
     },
 
@@ -310,11 +314,11 @@ export function makeReadRepository({ pg, table, jsonbColumn, filters = {}, sourc
      * data, it only answers "is there a further page?" without a second query.
      *
      * @param {{ ids?: string[], fields?: Record<string, unknown>,
-     *   page?: { limit?: number, cursor?: { permid: string, direction: 'next'|'prev' } }
-     * }} [criteria]
+     *   page?: { limit?: number, cursor?: { permid: string, direction: 'next'|'prev' } },
+     *   includes?: Set<string> }} [criteria]
      * @returns {Promise<{ records: object[], hasMore: boolean }>}
      */
-    async readHeads({ ids, fields, page } = {}) {
+    async readHeads({ ids, fields, page, includes } = {}) {
       const predicates = [HEAD_FILTER];
       const values = [];
 
@@ -365,7 +369,7 @@ export function makeReadRepository({ pg, table, jsonbColumn, filters = {}, sourc
       const pageRows = hasMore ? rows.slice(0, limit) : rows;
       if (backward) pageRows.reverse();
 
-      return { records: await toRecords(pageRows), hasMore };
+      return { records: await toRecords(pageRows, includes), hasMore };
     },
 
     /**

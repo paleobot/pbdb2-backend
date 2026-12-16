@@ -162,6 +162,13 @@ writable in the schema, and privilege is left to the route:
 
 Open: which roles may set which fields, and whether provenance is ever shown in a response.
 
+**An edit must carry `legacyIDs` forward (2026-12-16).** The edit pattern removes `readOnly`
+properties before it validates and commits, and an edit inserts a whole new version. So the new
+version's jsonb must take its stored `readOnly` keys from the previous version, or the record loses
+its Classic number and PBot ID. Reads leave `legacyIDs` out unless asked, so the loss would be easy
+to miss. The write path needs a test for it. See `payloadSchemas/DESIGN_NOTES.md`, "Edit route
+pattern".
+
 *Reasoning:* `openspec/changes/archive/2026-09-22-convert-person-payload-schema/design.md`.
 
 **`enteredBy` filter: parked** (`add-reference-shared-filters`, design.md D8). A references filter
@@ -597,6 +604,23 @@ Still open:
 - The pattern above says a relation whose count is not cheap gets `{ href }` alone. Under the
   grouped, opt-in form, an expensive count is better made cheap (precomputed, as the occurrence
   winner's reference now is) than given a different stub shape. Revisit with taxon → occurrences.
+
+**Update 2026-12-16: legacy IDs are an include** (`legacy-ids-include`). No read serves `legacyIDs`
+unless asked with `include=legacyIDs`. References, authorities, collections, schemas and occurrences
+declare it, and so do the nested identification reads. Decided:
+- **Opt-in, not removed.** A migrated record's permid already holds its Classic number, so for most
+  records the field repeats it. What the permid doesn't hold is served on request: PBot IDs (242
+  references, 8 schemas and their characters and states), a reidentification's Classic numbers
+  (35,477), and the numbers merged into an authority ("authority unknown" lists 10,944).
+- **In no default set, single reads included.** Few readers of a record want it, and adding it to a
+  default later breaks nobody.
+- **One name covers a schema's whole character and state tree.** The tree is recursive, so no fixed
+  set of paths would cover it.
+- It is the first include that reveals a field stored in the record. "No removing fields" above
+  still holds: this changes a default, and is not a general field filter.
+
+Still open: an authority's taxa. If wanted, the pattern above gives `taxa: { count, href }`, with a
+new `authority=` filter on taxa for the `href` to use.
 
 ## Full URLs in links
 
@@ -1138,6 +1162,21 @@ supplies").
   indexes (`pg_trgm`, available on localhost and Aurora) for `title`, and GIN or `unaccent`
   expression indexes for authors, can follow without an API change. `unaccent()` is `STABLE`, so
   an expression index needs an `IMMUTABLE` wrapper.
+
+## Finding a record by a legacy ID
+
+**Open** (from `legacy-ids-include`, 2026-12-16). A read can show a record's legacy IDs, but no
+filter finds a record by one. For most Classic numbers none is needed: the permid holds the number.
+Two cases have no way in:
+- a PBot ID (`pbotID=`), for PBot links and for anyone matching PBot data to PBDB records;
+- a Classic `taxon_no` merged into another authority, which is only in that authority's
+  `legacyIDs.oldpbdbIDs`. Resolving an old citation of it needs this lookup.
+
+Reidentifications are a smaller third: `reid_no` is only in `legacyIDs.oldpbdbReidID`.
+
+Open: who would use it, and whether it is a filter on each list or one lookup across resources. Each
+needs an index on the payload path (an expression index for `pbotID`, GIN for `oldpbdbIDs`); there
+is none today.
 
 ## Series and volumes on book-type references
 

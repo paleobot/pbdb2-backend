@@ -48,7 +48,9 @@ header and save the result.
 - **`include` works where it has a column form.** `include=reference` on authorities,
   `include=primaryReference` and `include=additionalReferences` on collections, and
   `include=collection`, `include=reference` and `include=identification.reference` on occurrences
-  add the linked records' columns (below). `containingTaxa` on taxa and
+  add the linked records' columns (below). `include=legacyIDs` adds the record's identifiers in the
+  systems it was migrated from (`legacyIDs.oldpbdbID`, `legacyIDs.pbotID`; `legacyIDs.oldpbdbIDs` on
+  authorities); without it there are no such columns. `containingTaxa` on taxa and
   `acceptedTaxon.containingTaxa` on occurrences add a nested chain of containing taxa, which has no
   column form, so they are a 400 in CSV.
 
@@ -81,8 +83,7 @@ the permids.
 **An included link.** With `include=reference`, an authorities CSV replaces `reference.permid` and
 `reference.title` with every column of a reference, in the references CSV's order and named under
 `reference.`: `reference.permid`, `reference.title`, `reference.publicationType`,
-`reference.authors.familyName`, `reference.authors.givenName`, `reference.publicationYear`, …,
-`reference.legacyIDs.oldpbdbID`, `reference.legacyIDs.pbotID`. Lists inside it follow the same rules
+`reference.authors.familyName`, `reference.authors.givenName`, `reference.publicationYear`, …. Lists inside it follow the same rules
 (`reference.authors.familyName` is joined with `|`). This adds about 25 columns, so ask for it only
 when you need them. `include=primaryReference` on collections works the same way, under
 `primaryReference.`.
@@ -177,8 +178,8 @@ takes about 15 seconds on a development machine.
 
 ## Known limits
 
-- `legacyIDs.oldpbdbIDs` is very long on a few authorities: about 62,000 characters on "authority
-  unknown" and 49,000 on "Linnaeus 1753". That exceeds Excel's 32,767-character cell limit. R and
-  pandas read it in full.
+- With `include=legacyIDs`, `legacyIDs.oldpbdbIDs` is very long on a few authorities: about 62,000
+  characters on "authority unknown" and 49,000 on "Linnaeus 1753". That exceeds Excel's
+  32,767-character cell limit. R and pandas read it in full.
 - The collection columns under `ages.intervals`, `environment` and `paleontology` are placeholders
   awaiting a redesign, and will change.

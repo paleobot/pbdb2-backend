@@ -50,8 +50,15 @@ PATCH request arrives
   → apply the merge patch in memory
   → remove readOnly properties
   → validate the merged result as a whole document
-  → if valid, split and commit; if not, return validation error
+  → if not valid, return the validation error
+  → if valid, put the stored jsonb's readOnly keys (legacyIDs) back from the
+    previous version, then split and commit
 ```
+
+The put-back step matters because each edit inserts a whole new row. A readOnly
+key stored in the jsonb is in no other column, so a version written without it
+loses it for every later read. `legacyIDs` is the one such key. A caller may not
+notice: reads leave it out unless asked (`include=legacyIDs`).
 
 This works because JSON Merge Patch semantics mean the merged result must
 always be a fully valid document. Validating the patch body field by field
