@@ -46,10 +46,10 @@ header and save the result.
   connection is aborted rather than the file ending early. Check that your client reports transfer
   errors.
 - **`include` works where it has a column form.** `include=reference` on authorities,
-  `include=primaryReference` and `include=additionalReferences` on collections, and
-  `include=collection`, `include=reference` and `include=identification.reference` on occurrences
-  add the linked records' columns (below). `include=legacyIDs` adds the record's identifiers in the
-  systems it was migrated from (`legacyIDs.oldpbdbID`, `legacyIDs.pbotID`; `legacyIDs.oldpbdbIDs` on
+  `include=primaryReference` and `include=additionalReferences` on collections,
+  `include=authority` on taxa, and `include=collection`, `include=reference` and
+  `include=identification.reference` on occurrences add the linked records' columns (below).
+  `include=legacyIDs` adds the record's identifiers in the systems it was migrated from (`legacyIDs.oldpbdbID`, `legacyIDs.pbotID`; `legacyIDs.oldpbdbIDs` on
   authorities); without it there are no such columns. `containingTaxa` on taxa and
   `acceptedTaxon.containingTaxa` on occurrences add a nested chain of containing taxa, which has no
   column form, so they are a 400 in CSV.
@@ -95,6 +95,11 @@ collection's own links stay links: `collection.primaryReference.permid` and `.ti
 `collection.additionalReferences.permid`. `include=identification.reference` expands the reference
 inside `identification` under `identification.reference.`, and `include=reference` the root
 identification's under `reference.`; either leaves the other as permid and title.
+
+On taxa, `include=authority` brings the authority and its reference: every column of the authorities
+CSV with `include=reference`, under `authority.`, 34 columns in all. For about half of the taxa
+`authority.publishedInReference` is `false`: `authority.reference.…` is then where the name was taken
+from, not where it was published. All 525,805 taxa with this include are about 190 MB.
 
 **An included list of links.** With `include=additionalReferences`, a collections CSV replaces
 `additionalReferences.permid` with the same reference columns under `additionalReferences.`, as a

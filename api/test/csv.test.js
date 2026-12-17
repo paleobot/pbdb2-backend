@@ -138,14 +138,14 @@ test('an undeclared key is not exported', () => {
 });
 
 test('an expanded link gives its target\'s columns under its path, in the target\'s order, with no href', () => {
-  const expanded = csvColumns(authoritySource, { expand: { reference: referenceSource } }).map((c) => c.name);
+  const expanded = csvColumns(authoritySource, { expand: { reference: { source: referenceSource } } }).map((c) => c.name);
   const target = names(referenceSource).map((name) => `reference.${name}`);
   assert.deepEqual(expanded, ['permid', 'citation', ...target, 'descriptors', 'year', 'publishedInReference', 'legacyIDs.oldpbdbIDs']);
   assert.deepEqual(target.slice(0, 2), ['reference.permid', 'reference.title']);
   assert.equal(expanded.includes('reference.href'), false);
 
   // Arrays inside the expanded link start at the outermost separator.
-  const serializer = csvSerializer(authoritySource, { expand: { reference: referenceSource } });
+  const serializer = csvSerializer(authoritySource, { expand: { reference: { source: referenceSource } } });
   const [fields] = parseCsv(serializer.record({
     reference: { permid: 'REF-1-00', authors: [{ familyName: 'Smith' }, { familyName: 'Jo|nes' }] },
   }));
@@ -155,7 +155,7 @@ test('an expanded link gives its target\'s columns under its path, in the target
 
 test('an expanded array of links gives its target\'s columns as an array of objects, with no href', () => {
   const plain = csvColumns(collectionSource).map((c) => c.name);
-  const expand = { additionalReferences: referenceSource };
+  const expand = { additionalReferences: { source: referenceSource } };
   const expanded = csvColumns(collectionSource, { expand }).map((c) => c.name);
   const target = names(referenceSource).map((name) => `additionalReferences.${name}`);
 
@@ -183,7 +183,7 @@ test('an expanded array of links gives its target\'s columns as an array of obje
 
 test('an occurrence expands its collection into the collections CSV and a link inside its identification', () => {
   const collectionCsv = descriptorFor('collections').exportSource;
-  const expand = { collection: collectionCsv, 'identification.reference': referenceSource };
+  const expand = { collection: { source: collectionCsv }, 'identification.reference': { source: referenceSource } };
   const got = csvColumns(occurrenceSource, { expand }).map((c) => c.name);
 
   const under = (prefix, source) => names(source).map((n) => `${prefix}.${n}`);

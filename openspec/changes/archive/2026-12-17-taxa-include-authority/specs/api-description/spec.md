@@ -58,8 +58,8 @@ whole result.
 #### Scenario: An include is discoverable
 
 - **WHEN** the document's `GET /api/v1/taxa` operation is read
-- **THEN** it lists `include` as an array whose items enumerate exactly `containingTaxa`, `authority`
-  and `authority.reference`
+- **THEN** it lists `include` as an array whose items enumerate exactly `containingTaxa` and
+  `authority`
 - **AND** its description says when the authority's reference is where the name was published
 - **AND** the parameter has `style: form` and `explode: false`
 - **AND** it does not list `includeContainingTaxa`
@@ -67,8 +67,8 @@ whole result.
 #### Scenario: A single read documents its include
 
 - **WHEN** the document's `GET /api/v1/taxa/{permid}` operation is read
-- **THEN** it lists `include` with the item enum `containingTaxa`, `authority`, `authority.reference`
-- **AND** its description says all three are in the single read's default include set
+- **THEN** it lists `include` with the item enum `containingTaxa`, `authority`
+- **AND** its description says both are in the single read's default include set
 
 #### Scenario: Authorities document the reference include
 

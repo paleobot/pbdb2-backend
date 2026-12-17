@@ -6,8 +6,7 @@ Fields SHALL be flattened as follows:
 
 - A nested object SHALL produce one column per property, named by its dotted path.
 - A link SHALL produce `<field>.permid` and `<field>.<label>`, and no `href`.
-- A link whose include is in the request's include set SHALL instead produce one column for each column of its target's own CSV (its `out` variant, plus any column the target's CSV adds, such as a collection's `occurrences.count`, and without the columns of a field that one of the target's includes adds, such as `legacyIDs`), flattened by these same rules and named under the link's dotted path, in the target's column order, with no `href`. Arrays inside it SHALL start at the outermost separator. A link inside an embedded object expands the same way (`identification.reference.title`).
-- A link to which an include adds one of its target's fields (`authority.reference` on taxa) SHALL produce its usual `<field>.permid` and `<field>.<label>`, and the added field's columns under the link's dotted path, flattened as the target's own CSV flattens them with that include. When the link itself is also included, it SHALL produce every column of its target's own CSV read with that include.
+- A link whose include is in the request's include set SHALL instead produce one column for each column of its target's own CSV (its `out` variant, plus any column the target's CSV adds, such as a collection's `occurrences.count`, and without the columns of a field that one of the target's includes adds, such as `legacyIDs`), flattened by these same rules and named under the link's dotted path, in the target's column order, with no `href`. Arrays inside it SHALL start at the outermost separator. A link inside an embedded object expands the same way (`identification.reference.title`). When the include fills a link of the target's record too (`authority` on taxa fills the authority's `reference`), the columns are those of the target's own CSV with that include.
 - An array of scalars SHALL produce one column, its elements joined with `|`.
 - An array of objects SHALL produce one column per property, named by dotted path, with elements in array order joined with `|`. An element lacking the property SHALL still occupy its position.
 - An array within an array of objects SHALL have its elements joined with `;`, and the groups joined with `|`.
@@ -97,23 +96,12 @@ A null, an absent property and an empty array SHALL each be an empty cell. Withi
 #### Scenario: An included authority
 
 - **WHEN** taxa are returned as CSV with `include=authority`
-- **THEN** the header has the authorities CSV's columns under `authority.`, in its order, including `authority.citation`, `authority.year`, `authority.publishedInReference`, `authority.reference.permid` and `authority.reference.title`
-- **AND** it has no other column beginning `authority.reference.`, and none beginning `authority.legacyIDs.`
-
-#### Scenario: A field added to a link
-
-- **WHEN** taxa are returned as CSV with `include=authority.reference`
-- **THEN** the columns beginning `authority.` are `authority.permid`, `authority.citation` and the reference's columns under `authority.reference.`, in the reference source's order
-- **AND** there is no `authority.year`
-
-#### Scenario: A link filled and added to
-
-- **WHEN** taxa are returned as CSV with `include=authority,authority.reference`
-- **THEN** the columns beginning `authority.` are those of `GET /api/v1/authorities?include=reference` as CSV, in its order, each under `authority.`
+- **THEN** the columns beginning `authority.` are those of `GET /api/v1/authorities?include=reference` as CSV, in its order, each under `authority.`, including `authority.publishedInReference` and `authority.reference.publicationYear`
+- **AND** none begins `authority.legacyIDs.`
 
 ### Requirement: Only includes that flatten are available in CSV
 
-Each include SHALL state whether its content fits the column model. A CSV list request whose include set holds an include that does not SHALL be rejected with HTTP 400 in the standard error shape, naming `include` and that name, before any record is read. An include that does fit SHALL be applied, and its columns SHALL follow "Complex fields are flattened by rule". `reference` on authorities; `primaryReference` and `additionalReferences` on collections; `collection`, `reference` and `identification.reference` on occurrences; `authority` and `authority.reference` on taxa; `citedBy` on references; and `legacyIDs` on every resource that declares it, fit. `containingTaxa` on taxa and `acceptedTaxon.containingTaxa` on occurrences do not, because the chain is a recursive object, not an array.
+Each include SHALL state whether its content fits the column model. A CSV list request whose include set holds an include that does not SHALL be rejected with HTTP 400 in the standard error shape, naming `include` and that name, before any record is read. An include that does fit SHALL be applied, and its columns SHALL follow "Complex fields are flattened by rule". `reference` on authorities; `primaryReference` and `additionalReferences` on collections; `collection`, `reference` and `identification.reference` on occurrences; `authority` on taxa; `citedBy` on references; and `legacyIDs` on every resource that declares it, fit. `containingTaxa` on taxa and `acceptedTaxon.containingTaxa` on occurrences do not, because the chain is a recursive object, not an array.
 
 #### Scenario: Containing taxa
 
@@ -147,8 +135,8 @@ Each include SHALL state whether its content fits the column model. A CSV list r
 
 #### Scenario: A taxon's authority
 
-- **WHEN** a client sends `GET /api/v1/taxa?include=authority,authority.reference&limit=5` with `Accept: text/csv`
-- **THEN** the system responds with HTTP 200 and a CSV whose header has the authority's columns under `authority.` and the reference's under `authority.reference.`
+- **WHEN** a client sends `GET /api/v1/taxa?include=authority&limit=5` with `Accept: text/csv`
+- **THEN** the system responds with HTTP 200 and a CSV whose header has the authority's columns under `authority.` and its reference's under `authority.reference.`
 
 #### Scenario: Legacy IDs
 

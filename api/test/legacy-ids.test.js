@@ -189,7 +189,7 @@ test('with no database the stub authority follows the include set', async (t) =>
 test('taxa have no legacyIDs and do not declare the include', async (t) => {
   const res = await get(app(t), '/api/v1/taxa?include=legacyIDs');
   assert.equal(res.statusCode, 400);
-  assert.match(res.json().error.message, /unknown name `legacyIDs`; this route accepts: `containingTaxa`$/);
+  assert.match(res.json().error.message, /unknown name `legacyIDs`; this route accepts: `containingTaxa`, `authority`$/);
 });
 
 test('withLegacyIdsIf keeps the field only when the set names it', () => {

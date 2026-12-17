@@ -47,8 +47,8 @@
  *   resource's records conform to. Its x-link properties and items drive link includes, CSV
  *   columns and the published link components. Reads are built with merge() only for a
  *   descriptor that also has a `jsonbColumn`; such a descriptor declares no `links`.
- *   `occurrences` names one too, but is read by its own repository and keeps its `links`
- *   for SQL projection.
+ *   `taxa` and `occurrences` name one too, but are read by their own repositories and keep
+ *   their `links` for SQL projection.
  * @property {object} [exportSource] the source CSV columns come from, when it is not `source`:
  *   collections add the `occurrences.count` their route attaches, references the `citedBy`
  *   counts (columns only with `include=citedBy`)
@@ -79,6 +79,9 @@
  *   It must be declared by the target's descriptor, and the include's name must be
  *   `<link>.<targetInclude>` (resource-routes, "Named includes"; checked at startup). Absent, the
  *   link is filled with the target's record and the name is `<link>`.
+ * @property {string} [fillWith]  an include of the link's target that the record filling the link is
+ *   read with, for a link whose record should never be shown without it (`authority` on taxa is
+ *   filled with the authority's `reference` filled too). Not with `targetInclude`.
  * @property {boolean} [csv]  the include fits the CSV column model (csv-output); a CSV request
  *   with an include lacking it is a 400
  * @property {boolean} [singleDefault]  the single read carries it without being asked (its default
@@ -90,6 +93,7 @@ import { authoritySource } from '../../../payloadSchemas/authority.schema.js';
 import { collectionSource } from '../../../payloadSchemas/collection.schema.js';
 import { PUBLICATION_TYPES, referenceSource } from '../../../payloadSchemas/reference.schema.js';
 import { schemaSource } from '../../../payloadSchemas/schema.schema.js';
+import { taxonSource } from '../../../payloadSchemas/taxon.schema.js';
 import { occurrenceSource } from '../../../payloadSchemas/occurrence.schema.js';
 import { LEGACY_IDS_INCLUDE } from './legacy-ids.js';
 import { CITED_BY_RELATIONS } from './reference-citations.js';
@@ -336,16 +340,31 @@ export const RESOURCE_DESCRIPTORS = {
   // `taxa` carries NO `jsonbColumn`: it is a derived table of typed columns. It
   // is therefore unreadable by the generic repository, which selects a payload
   // column and filters a version chain that `taxa` does not have — see
-  // taxa-repository.js, and the guard in repositoryForResource().
+  // taxa-repository.js, and the guard in repositoryForResource(). Its `source`
+  // describes the read, and drives its link includes, CSV columns and published
+  // component; the descriptor `links` drive SQL projection and `href`s.
   taxa: {
     table: 'taxa',
     readOnly: true,
+    source: taxonSource,
     // The chain is costly on a list (~457 kB of mostly-duplicate text per page of
     // 100) and cheap on a single read, so only the single read carries it by default.
     includes: {
       containingTaxa: {
         description: "the taxon's classification: the taxa containing it, immediate container first",
         singleDefault: true,
+      },
+      // The one fill that fills a link of the filled record too, so the reference
+      // never appears without the `publishedInReference` that qualifies it (design D1).
+      authority: {
+        description:
+          "the authority's record with its reference's full record, as `GET /authorities/{permid}` returns " +
+          "it. The reference is where the name was published only when the authority's " +
+          '`publishedInReference` is true',
+        link: 'authority',
+        fillWith: 'reference',
+        singleDefault: true,
+        csv: true,
       },
     },
     links: {

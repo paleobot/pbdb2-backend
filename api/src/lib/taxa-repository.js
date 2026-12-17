@@ -181,8 +181,9 @@ export function makeTaxaRepository({ pg }) {
      * The chain is ALWAYS attached: `containingTaxa` is in the single read's
      * default include set, because a single read has exactly one object, so the
      * depth that makes chains expensive on a list costs one extra query here.
-     * `include=containingTaxa` is therefore satisfied without being consulted,
-     * and `taxa` declares no other include, so `includes` is not read.
+     * `include=containingTaxa` is therefore satisfied without being consulted.
+     * `authority` is a link, filled by the wrapper around this repository
+     * (link-includes.js), so `includes` is not read here.
      *
      * @param {string} permid
      * @param {{ includes?: Set<string> }} [_opts]

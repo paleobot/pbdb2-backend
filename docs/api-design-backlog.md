@@ -622,6 +622,25 @@ declare it, and so do the nested identification reads. Decided:
 Still open: an authority's taxa. If wanted, the pattern above gives `taxa: { count, href }`, with a
 new `authority=` filter on taxa for the `href` to use.
 
+**Update 2026-12-16: a taxon's authority** (`taxa-include-authority`). Taxa declare `authority`, which
+fills the link with the authority's record and its full reference, the same record
+`GET /authorities/{permid}` returns. Decided by the user:
+- **The reference always comes with the authority**, the one exception to filling one level deep. For
+  half of the taxa it is not where the name was published, and only the authority's
+  `publishedInReference` says so. A first version had a second name, `authority.reference`, which
+  could show the reference without the flag; two names were also harder to understand.
+- **It is a single-read default.** A taxon's own page is where a reader wants who named it and where.
+  Lists carry the stub unless asked.
+
+The worst localhost page of 1,000 is 0.88 MB with it, against 0.34 MB. Still open: an authority
+include on occurrences (no caller; it should fill the reference too), and filters on taxa, which have
+none (a name filter is the likeliest first).
+
+If a later pair of includes lets one link be both filled and added to (`acceptedTaxon` and
+`acceptedTaxon.containingTaxa`), two parts of `link-includes.js` need work first. The fill applies
+names in the order sent, so filling last would drop the added field. And in CSV, an include that only
+adds a field would expand into the whole target's columns. No declared include reaches either today.
+
 ## Full URLs in links
 
 **Done (`absolute-link-urls`, 2026-10-20).** Every link the API emits is an absolute URL: the

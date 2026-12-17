@@ -90,15 +90,33 @@ const BUILDERS = {
     return { repository, hydrate };
   },
 
+  /** An authority, its reference include filled from the references read. */
+  authorities(fastify, prefix) {
+    const { source, includes } = descriptorFor('authorities');
+    return {
+      repository: withLinkIncludes(repositoryForResource(fastify, 'authorities'), {
+        source,
+        includes,
+        targets: targetReads(fastify, ['references'], prefix),
+      }),
+      hydrate: (record) => hydrateSourceLinks(record, source, prefix, fastify.publicBaseUrl),
+    };
+  },
+
   /**
    * Links and the containing chain are hydrated here; the taxa repository emits
    * pure `{ label, permid }` objects with no HTTP knowledge. The chain points into
-   * `taxa` itself.
+   * `taxa` itself. `include=authority` is filled from the authorities read; an
+   * occurrence's `acceptedTaxon.containingTaxa` doesn't ask for it.
    */
   taxa(fastify, prefix) {
-    const { links } = descriptorFor('taxa');
+    const { links, source, includes } = descriptorFor('taxa');
     return {
-      repository: taxaRepository(fastify),
+      repository: withLinkIncludes(taxaRepository(fastify), {
+        source,
+        includes,
+        targets: targetReads(fastify, ['authorities'], prefix),
+      }),
       hydrate: (record) =>
         hydrateChainHrefs(
           hydrateLinkHrefs(record, links, prefix, fastify.publicBaseUrl),

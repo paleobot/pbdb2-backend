@@ -71,7 +71,8 @@ src/
   lib/link-includes.js  link includes: fills a link's stubs with its target's records, or adds a target
                         include's field to them (one read per target and target include per page)
   lib/target-reads.js   each fillable group's read (repository + hydrate), shared by its own route and
-                        every route whose includes fill it (references, collections, taxa)
+                        every route whose includes fill it (references, authorities, collections,
+                        taxa)
   lib/legacy-ids.js     the `legacyIDs` include's definition, and the helper that removes the field
                         from a read that didn't ask for it
   plugins/              autoloaded first (fastify-plugin wrapped, global)
@@ -271,7 +272,10 @@ docs/                   design notes (e.g. response-envelope rationale)
     or `link.targetInclude`. Targets are the target routes' own reads from `lib/target-reads.js`
     (`{ repository, hydrate }`, built for the target group's own prefix), so a filled record is
     exactly the target's list item (a filled collection carries `occurrences: { count, href }`) and
-    an added chain has its entries' `href`s; single-read defaults do not apply (one level deep). For
+    an added chain has its entries' `href`s; single-read defaults do not apply (one level deep). The one
+    exception is declared with `fillWith: '<target include>'`: `authority` on taxa reads the authority
+    with its `reference` include, so the reference never appears without the `publishedInReference`
+    that says whether the name was published there (half the time it wasn't). For
     each target and target include, the distinct permids of every requested include into it are read
     in ONE `readHeads({ ids, page: { limit: ids.length }, includes })` (not capped at `MAX_LIMIT`: a
     collections page can cite 1,909), each record is hydrated, and each stub, or array item in place,
@@ -279,8 +283,8 @@ docs/                   design notes (e.g. response-envelope rationale)
     `null` link or embedded object stays `null`). The wrapper applies
     `singleDefault` on `readHead`. With no database the stub stays unfilled. `reference` on
     authorities; `primaryReference` and `additionalReferences` on collections and schemas
-    (`REFERENCE_INCLUDES`; only `primaryReference` is a single read default); the four on
-    occurrences;
+    (`REFERENCE_INCLUDES`; only `primaryReference` is a single read default); `authority` on
+    taxa (a single read default); the four on occurrences;
   - an include its repository builds itself (`containingTaxa` on taxa, the chain), where
     `singleDefault` only documents what `readHead` always attaches. `legacyIDs` is one on every
     resource but taxa, and on both nested identification reads: a stored field that no read serves
@@ -292,10 +296,12 @@ docs/                   design notes (e.g. response-envelope rationale)
   (`lib/export.js`). A CSV link include expands the link into its target's CSV columns
   (`exportSource ?? source`, so a collection brings `occurrences.count`) under the link's dotted
   path (`csvColumns(source, { expand })`), an array of links as an array of objects (`|`
-  between items, `;` inside one), so `listReadHandler` caches one serializer per include set. A
+  between items, `;` inside one). Each entry of `expand` is `{ source, expand }`, the inner
+  `expand` holding the target's own expansions (a taxon's `authority` expands its `reference`). So
+  `listReadHandler` caches one serializer per include set. A
   target some link include fills (`filledLinkTargets()`) gets every field of its
   published component on its `<Target>Link` component, optional (`ReferenceLink`,
-  `CollectionLink`); a target that a target include only adds to gets that field alone
+  `AuthorityLink`, `CollectionLink`); a target that a target include only adds to gets that field alone
   (`TaxonLink`: `containingTaxa`); other link
   components stay `permid` + label + `href`. The document lifts each parameter's `style` and
   `explode` out of its schema (`liftParameterFields`, `plugins/openapi.js`). Rules:

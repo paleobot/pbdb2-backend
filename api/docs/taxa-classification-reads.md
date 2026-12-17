@@ -271,6 +271,13 @@ This decomposes into four enrichment kinds, only two of which are new machinery:
   already a permid, so no id→permid translation is needed.
 - **ancestor walk** (new, the real work) — `containingTaxa`, per §4–§6.
 
+**Update 2026-12-16** (`taxa-include-authority`). `authority` above is the stub a list carries.
+`include=authority` fills it with the authority's record and its full reference, as
+`GET /authorities/{permid}` returns them. It is in the single read's default set, beside
+`containingTaxa`, so `GET /taxa/{permid}` always has both. On half of the taxa (262,924 of 525,805)
+the authority's `publishedInReference` is `false`: the reference is where the name was taken from, not
+where it was published. That is why the reference can't be asked for without the rest.
+
 ---
 
 ## 8. Reproducing these figures

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { build, DEFAULT_PUBLIC_BASE_URL as BASE } from '../src/app.js';
 import { makeTaxaRepository } from '../src/lib/taxa-repository.js';
 import { assertPublished, assertEnvelope } from './published.js';
+import { readCsv } from './csv-parse.js';
 
 /**
  * The taxa resource: the API's first read-only, non-JSONB, non-version-chained
@@ -34,9 +35,28 @@ const ANCESTORS = [
   { concept_permid: PARENT, permid: PARENT, name: 'Calymene', rank: 'genus' },
 ];
 
+// The taxon's authority and its reference, as their own routes' repositories read them.
+// The name was not published in the reference, as for half of the migrated taxa.
+const AUTHORITY_HEADS = [{
+  permid: 'AUT-1-33', reference_id: '7',
+  payload: {
+    citation: 'Brongniart 1822', descriptors: ['Brongniart'], year: '1822', publishedInReference: false,
+    legacyIDs: { oldpbdbIDs: ['1'] },
+  },
+}];
+const REFERENCE_HEADS = [{
+  permid: 'REF-7-00',
+  payload: {
+    publicationType: 'other', title: 'Trilobites revised', authors: [{ familyName: 'Hall', givenName: 'J.' }, { familyName: 'Lee' }],
+    publicationYear: '1950', legacyIDs: { oldpbdbID: '7' },
+  },
+}];
+const REFS_ROWS = [{ k: '7', v: 'REF-7-00', l0: 'Trilobites revised', removed: false }];
+
 /**
- * A fake pg that answers the two query shapes the taxa repository issues: the
- * breadcrumb fetch (matched by its `= ANY` predicate) and everything else.
+ * A fake pg that answers the query shapes a taxa read issues: the breadcrumb fetch
+ * (matched by its `= ANY` predicate), the authority and reference reads its includes
+ * make, and the taxa rows.
  *
  * Rows are cloned per call. Hydration mutates the records it is handed, and a
  * real driver hands back fresh objects each query — a fake that shared
@@ -50,6 +70,10 @@ function fakeTaxaPg({ taxa = [TAXON], ancestors = ANCESTORS } = {}) {
     query: async (text, values) => {
       calls.push({ text, values });
       if (/concept_permid = ANY/.test(text)) return { rows: clone(ancestors) };
+      const byPermid = (rows) => clone(rows.filter((r) => [values[0]].flat().includes(r.permid)));
+      if (text.includes('"authority" AS payload')) return { rows: byPermid(AUTHORITY_HEADS) };
+      if (text.includes('"reference" AS payload')) return { rows: byPermid(REFERENCE_HEADS) };
+      if (text.includes('FROM "refs"')) return { rows: clone(REFS_ROWS) };
       return { rows: clone(taxa) };
     },
   };
@@ -177,7 +201,8 @@ test('the chain costs one extra query regardless of depth', async (t) => {
   t.after(() => app.close());
 
   await app.inject({ method: 'GET', url: `/api/v1/taxa/${OWN_CONCEPT}` });
-  assert.equal(pg.calls.length, 2, 'one row read plus one pooled ancestor fetch — never per level');
+  const taxaReads = pg.calls.filter((c) => c.text.includes('FROM taxa'));
+  assert.equal(taxaReads.length, 2, 'one row read plus one pooled ancestor fetch — never per level');
 });
 
 test('the list omits the chain by default and includes it on request', async (t) => {
@@ -235,7 +260,7 @@ test('an unknown include name is rejected, naming it and the accepted ones', asy
     assert.equal(res.statusCode, 400, url);
     assert.equal(
       res.json().error.message,
-      '`include` has an unknown name `synonyms`; this route accepts: `containingTaxa`',
+      '`include` has an unknown name `synonyms`; this route accepts: `containingTaxa`, `authority`',
     );
   }
 });
@@ -250,7 +275,7 @@ test('the former include name classification is rejected like any unknown name',
     assert.equal(res.statusCode, 400, url);
     assert.equal(
       res.json().error.message,
-      '`include` has an unknown name `classification`; this route accepts: `containingTaxa`',
+      '`include` has an unknown name `classification`; this route accepts: `containingTaxa`, `authority`',
     );
   }
 });
@@ -297,16 +322,112 @@ test('the single read carries the chain by default, and include=containingTaxa c
   assert.deepEqual(asked.json().data, plain.json().data);
 });
 
-test('a single read and an ids read with include=containingTaxa return the same record', async (t) => {
+test('a single read and an ids read with all its default includes return the same record', async (t) => {
   const app = build({ pg: fakeTaxaPg() });
   t.after(() => app.close());
 
   const single = (await app.inject({ method: 'GET', url: `/api/v1/taxa/${OWN_CONCEPT}` })).json();
   const list = (
-    await app.inject({ method: 'GET', url: `/api/v1/taxa?ids=${OWN_CONCEPT}&include=containingTaxa` })
+    await app.inject({
+      method: 'GET', url: `/api/v1/taxa?ids=${OWN_CONCEPT}&include=containingTaxa,authority`,
+    })
   ).json();
   assert.equal(list.data.length, 1);
   assert.deepEqual(list.data[0], single.data);
+});
+
+// ---------- the authority include (taxa-include-authority) ----------
+
+const AUTHORITY_STUB = { permid: 'AUT-1-33', citation: 'Brongniart 1822', href: `${BASE}/api/v1/authorities/AUT-1-33` };
+const without = (record, key) => Object.fromEntries(Object.entries(record).filter(([k]) => k !== key));
+const authorityReads = (pg) => pg.calls.filter((c) => c.text.includes('"authority" AS payload'));
+
+test('a list\'s authority: a stub by default, then filled with its reference, as its own single read returns it', async (t) => {
+  const pg = fakeTaxaPg();
+  const app = build({ pg });
+  t.after(() => app.close());
+  const get = async (url) => (await app.inject({ method: 'GET', url: `/api/v1${url}` })).json();
+
+  const plain = await get('/taxa');
+  assertEnvelope('list', 'Taxon', plain);
+  assert.deepEqual(plain.data[0].authority, AUTHORITY_STUB);
+  assert.equal(authorityReads(pg).length, 0, 'no include, no authority read');
+
+  const included = await get('/taxa?include=authority');
+  assertEnvelope('list', 'Taxon', included);
+  const { authority } = included.data[0];
+  assert.deepEqual(without(authority, 'href'), (await get('/authorities/AUT-1-33')).data);
+  assert.equal(authority.href, AUTHORITY_STUB.href);
+  // The reference never comes without the flag that says what it is.
+  assert.equal(authority.reference.publicationType, 'other');
+  assert.equal(authority.publishedInReference, false);
+  for (const record of [authority, authority.reference]) assert.equal('legacyIDs' in record, false);
+});
+
+test('authority.reference is not an include name', async (t) => {
+  const app = build({ pg: fakeTaxaPg() });
+  t.after(() => app.close());
+  const res = await app.inject({ method: 'GET', url: '/api/v1/taxa?include=authority.reference' });
+  assert.equal(res.statusCode, 400);
+  assert.match(res.json().error.message, /unknown name `authority\.reference`; this route accepts: `containingTaxa`, `authority`$/);
+});
+
+test('the single read fills the authority and its reference by default, reading each once', async (t) => {
+  const pg = fakeTaxaPg();
+  const app = build({ pg });
+  t.after(() => app.close());
+
+  const body = (await app.inject({ method: 'GET', url: `/api/v1/taxa/${OWN_CONCEPT}` })).json();
+  assertEnvelope('single', 'Taxon', body);
+  const { authority } = body.data;
+  assert.equal(authority.year, '1822');
+  assert.equal(authority.publishedInReference, false);
+  assert.equal(authority.reference.publicationYear, '1950');
+  assert.equal(authority.reference.href, `${BASE}/api/v1/references/REF-7-00`);
+  assert.equal(authorityReads(pg).length, 1);
+  assert.equal(pg.calls.filter((c) => c.text.includes('"reference" AS payload')).length, 1);
+
+  const asked = (await app.inject({ method: 'GET', url: `/api/v1/taxa/${OWN_CONCEPT}?include=authority` })).json();
+  assert.deepEqual(asked.data, body.data);
+});
+
+test('a null authority stays null, and an authority no longer current keeps its stub', async (t) => {
+  const gone = { ...TAXON, permid: 'TXN-9-00', authority: { citation: 'Gone 1900', permid: 'AUT-9-00' } };
+  const app = build({ pg: fakeTaxaPg({ taxa: [{ ...TAXON, authority: null }, gone] }) });
+  t.after(() => app.close());
+  const { data } = (await app.inject({ method: 'GET', url: '/api/v1/taxa?include=authority' })).json();
+  assert.equal(data[0].authority, null);
+  assert.deepEqual(data[1].authority, { permid: 'AUT-9-00', citation: 'Gone 1900', href: `${BASE}/api/v1/authorities/AUT-9-00` });
+});
+
+test('CSV with include=authority has the authority\'s columns and its reference\'s; the chain is still a 400', async (t) => {
+  const app = build({ pg: fakeTaxaPg() });
+  t.after(() => app.close());
+  const get = (url) => app.inject({ method: 'GET', url: `/api/v1${url}`, headers: { accept: 'text/csv' } });
+  const csv = async (url) => readCsv((await get(url)).body);
+  const ofAuthority = (name) => name.startsWith('authority.');
+
+  const plain = await csv('/taxa?limit=5');
+  assert.deepEqual(plain.header.filter(ofAuthority), ['authority.permid', 'authority.citation']);
+
+  const authorities = (await csv('/authorities?limit=5&include=reference')).header;
+  const included = await csv('/taxa?limit=5&include=authority');
+  assert.deepEqual(included.header.filter(ofAuthority), authorities.map((name) => `authority.${name}`));
+  assert.equal(included.header.some((name) => name.endsWith('href') || name.includes('legacyIDs')), false);
+  const rest = (header) => header.filter((name) => !ofAuthority(name));
+  assert.deepEqual(rest(included.header), rest(plain.header));
+
+  const [row] = included.records;
+  assert.equal(row['authority.year'], '1822');
+  assert.equal(row['authority.publishedInReference'], 'false');
+  assert.equal(row['authority.reference.authors.familyName'], 'Hall|Lee');
+  assert.equal(row['accepted.permid'], OWN_CONCEPT);
+
+  for (const include of ['containingTaxa', 'authority,containingTaxa']) {
+    const refused = await get(`/taxa?limit=5&include=${include}`);
+    assert.equal(refused.statusCode, 400, include);
+    assert.match(refused.json().error.message, /include=containingTaxa/);
+  }
 });
 
 test('a root taxon has a null chain', async (t) => {

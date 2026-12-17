@@ -265,7 +265,7 @@ export function publishedComponents() {
   // (`acceptedTaxon.containingTaxa`) gains only that field: `TaxonLink` gets
   // `containingTaxa`, the taxon component's own.
   const published = [collection, reference, authority, schema, character, state, taxon, occurrence, identification];
-  for (const [target, adds] of filledLinkTargets()) {
+  for (const [target, { adds, fillWith }] of filledLinkTargets()) {
     const link = links.get(target)?.schema;
     const full = published.find((component) => component.$id === LINK_TARGET_NAMES[target]);
     if (!link || !full) throw new Error(`No published link or component for the filled link target '${target}'`);
@@ -274,15 +274,16 @@ export function publishedComponents() {
     const own = Object.keys(RESOURCE_DESCRIPTORS[target]?.includes ?? {}).filter(
       (name) => !RESOURCE_DESCRIPTORS[target].includes[name].link,
     );
-    const fields = adds === 'record' ? Object.keys(full.properties).filter((key) => !own.includes(key)) : [...adds];
+    const fields = adds ? [...adds] : Object.keys(full.properties).filter((key) => !own.includes(key));
     const extra = fields.filter((key) => !(key in link.properties)).map((key) => [key, full.properties[key]]);
     link.properties = { ...link.properties, ...structuredClone(Object.fromEntries(extra)) };
     const name = LINK_TARGET_NAMES[target].toLowerCase();
-    link.description += adds === 'record'
-      ? ` When the read includes the ${name}, the link also carries every field of its record, as ` +
-        `\`…/api/v1/${target}?ids={permid}\` returns it; otherwise only these three.`
-      : ` An include naming the link followed by ${fields.map((f) => `\`.${f}\``).join(' or ')} adds that ` +
-        'field to it, as the target\'s own read returns it; otherwise it has only these three.';
+    const query = `ids={permid}${fillWith ? `&include=${fillWith}` : ''}`;
+    link.description += adds
+      ? ` An include naming the link followed by ${fields.map((f) => `\`.${f}\``).join(' or ')} adds that ` +
+        'field to it, as the target\'s own read returns it; otherwise it has only these three.'
+      : ` When the read includes the ${name}, the link also carries every field of its record, as ` +
+        `\`…/api/v1/${target}?${query}\` returns it; otherwise only these three.`;
   }
 
   return [

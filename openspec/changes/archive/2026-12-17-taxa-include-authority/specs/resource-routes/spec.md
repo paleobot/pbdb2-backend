@@ -10,9 +10,7 @@ name is a path, read step by step: a step naming an object embedded in the recor
 at a link fills that link with its target's record; and a name that continues past a link names an
 include of the target, and adds only that include's field to the link, which otherwise stays a stub
 (`acceptedTaxon.containingTaxa` adds `containingTaxa` to the `acceptedTaxon` stub). A name thus adds
-exactly the field its last step names. A request MAY name both a link and an include of its target
-(`authority,authority.reference` on taxa): the link is then filled, and carries the added field too.
-The order of the names SHALL NOT change the response. A route need not declare any. A route that declares any SHALL accept an `include` query parameter whose value is a
+exactly the field its last step names. A route need not declare any. A route that declares any SHALL accept an `include` query parameter whose value is a
 comma-separated list of those names. Surrounding whitespace on each name SHALL be ignored, and so
 SHALL empty entries and repeated names. `include` SHALL be accepted on the list and the multi-entity
 `ids` read alike, and on the single read when the route declares names for it.
@@ -62,8 +60,7 @@ default set.
 
 - **WHEN** a client sends `GET /api/v1/taxa?include=synonyms`
 - **THEN** the system responds with HTTP 400 in the standard error shape
-- **AND** the error names `synonyms` and lists `containingTaxa`, `authority` and
-  `authority.reference`
+- **AND** the error names `synonyms` and lists `containingTaxa` and `authority`
 
 #### Scenario: An include with no name is rejected
 
@@ -83,13 +80,8 @@ default set.
 #### Scenario: Single and list reads agree on a record's shape
 
 - **WHEN** a client reads a taxon with `GET /api/v1/taxa/{permid}` and with
-  `GET /api/v1/taxa?ids={permid}&include=containingTaxa,authority,authority.reference`
+  `GET /api/v1/taxa?ids={permid}&include=containingTaxa,authority`
 - **THEN** the single read's `data` equals the list's one item
-
-#### Scenario: The order of names does not matter
-
-- **WHEN** a client sends the same include names to the same read in two different orders
-- **THEN** both responses have the same `data`
 
 #### Scenario: A route with no includes rejects the parameter
 

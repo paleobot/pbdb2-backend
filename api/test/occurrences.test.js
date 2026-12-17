@@ -510,9 +510,12 @@ test('a filled collection is the collections ids item, with its count and hrefs,
 });
 
 test('the accepted taxon\'s chain is added to its stub, as the taxa read gives it, every entry with an href', async (t) => {
-  const instance = app(t);
+  const pg = fakeOccurrencePg();
+  const instance = app(t, { pg });
   const url = `/api/v1/occurrences?ids=${OCC}&include=acceptedTaxon.containingTaxa`;
   const { data: [occ] } = (await get(instance, url)).json();
+  // A taxon's own authority includes are not asked for: the stub gains the chain alone.
+  assert.equal(pg.calls.some((c) => c.text.includes('"authority" AS payload')), false);
   const { data: [taxon] } = (await get(instance, '/api/v1/taxa?ids=TXN-1-00&include=containingTaxa')).json();
 
   assert.deepEqual(Object.keys(occ.acceptedTaxon), ['permid', 'name', 'containingTaxa', 'href']);

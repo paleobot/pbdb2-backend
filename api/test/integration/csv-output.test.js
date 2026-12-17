@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { build } from '../../src/app.js';
 import { MAX_LIMIT } from '../../src/lib/list-filters.js';
 import { csvSerializer } from '../../src/lib/csv.js';
-import { taxonSource } from '../../../payloadSchemas/taxon.schema.js';
 import { setupTestDb, seedPerson, mintPermids } from './helpers.js';
 import { exportSourceFor, linkExpansions } from '../../src/lib/link-includes.js';
 import { descriptorFor } from '../../src/lib/resource-tables.js';
@@ -124,9 +123,9 @@ async function allJsonRecords(path) {
   return records;
 }
 
-/** The serializer a route uses for an include set. The taxa descriptor has no source: its repository is its own. */
+/** The serializer a route uses for an include set. */
 function serializerFor(resource, names = []) {
-  const { source = taxonSource, exportSource = source, includes = {} } = descriptorFor(resource);
+  const { source, exportSource = source, includes = {} } = descriptorFor(resource);
   return csvSerializer(
     exportSourceFor(exportSource, includes, names),
     linkExpansions(exportSource, includes, names),
@@ -137,7 +136,7 @@ for (const [resource, include] of [
   ['references'], ['references', 'legacyIDs'],
   ['authorities'], ['authorities', 'legacyIDs'],
   ['collections'],
-  ['taxa'],
+  ['taxa'], ['taxa', 'authority'],
 ]) {
   const label = include ? `${resource} with include=${include}` : resource;
   test(`${label}: an export with no limit is every JSON page, record for record`, async (t) => {

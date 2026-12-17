@@ -93,15 +93,17 @@ whole result.
 #### Scenario: An include is discoverable
 
 - **WHEN** the document's `GET /api/v1/taxa` operation is read
-- **THEN** it lists `include` as an array whose items enumerate exactly `containingTaxa`
+- **THEN** it lists `include` as an array whose items enumerate exactly `containingTaxa` and
+  `authority`
+- **AND** its description says when the authority's reference is where the name was published
 - **AND** the parameter has `style: form` and `explode: false`
 - **AND** it does not list `includeContainingTaxa`
 
 #### Scenario: A single read documents its include
 
 - **WHEN** the document's `GET /api/v1/taxa/{permid}` operation is read
-- **THEN** it lists `include` with the item enum `containingTaxa`
-- **AND** its description says `containingTaxa` is in the single read's default include set
+- **THEN** it lists `include` with the item enum `containingTaxa`, `authority`
+- **AND** its description says both are in the single read's default include set
 
 #### Scenario: Authorities document the reference include
 
@@ -200,7 +202,7 @@ transformed for publication:
   component SHALL describe the link's fields and name its target's URL pattern. Two link
   declarations naming the same target with different labels SHALL make generation fail. When an
   include fills links into a target (`reference` on authorities fills `ReferenceLink`, `collection` on
-  occurrences fills `CollectionLink`), that target's link component SHALL also carry every property
+  occurrences fills `CollectionLink`, `authority` on taxa fills `AuthorityLink`), that target's link component SHALL also carry every property
   of the target's published component as optional, except a field that only one of the target's own
   includes adds (`legacyIDs`, `citedBy`), with its `required` list unchanged, so that one
   component describes the link with and without the include; its description SHALL say the extra
@@ -246,10 +248,13 @@ Descriptions SHALL NOT name tables or columns.
 - **AND** `TaxonLink`'s properties are exactly `permid`, `name`, `href` and `containingTaxa`
 - **AND** each `required` list is the same as without the includes
 
-#### Scenario: A link no include fills is unchanged
+#### Scenario: An authority link carries the authority's fields
 
 - **WHEN** the published `AuthorityLink` component is read
-- **THEN** its properties are only `permid`, `citation` and `href`
+- **THEN** it has `permid`, `citation`, `href`, `descriptors`, `year`, `publishedInReference` and
+  `reference` among its properties, and no `legacyIDs`
+- **AND** its `reference` is a `ReferenceLink` or `null`
+- **AND** its `required` list is the same as without the include
 
 #### Scenario: An opt-in field says when it appears
 
@@ -274,4 +279,3 @@ from a schema can never be dropped, coerced or blanked in a response.
 
 - **WHEN** a handler's result carries a field its response schema does not declare
 - **THEN** the field is present in the response body as the handler built it
-

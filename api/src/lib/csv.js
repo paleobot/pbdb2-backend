@@ -25,7 +25,9 @@
  * objects: one column per target column, elements joined with `|` and arrays inside
  * an element with `;` (`additionalReferences.authors.familyName` is
  * `Smith;Jones|Lee`). The columns then depend on the include set, still never on
- * the rows.
+ * the rows. An expansion can hold others: a taxon's `authority` is filled with its
+ * `reference` filled too, so its expansion expands `reference` in turn, with paths
+ * relative to the target (taxa-include-authority, design D4).
  */
 
 import { deriveVariant } from '../../../payloadSchemas/lib/variants.js';
@@ -42,24 +44,28 @@ const isArray = (schema) => typesOf(schema).includes('array');
  * The columns of `source`, in schema order.
  *
  * @param {object} source  annotated payload source
- * @param {{ expand?: Record<string, object> }} [opts]  links to expand, single or
- *   arrays of links: the field's dotted path → its target's annotated payload source
+ * @param {{ expand?: Record<string, import('./link-includes.js').Expansion> }} [opts]
+ *   links to expand, single or arrays of links: the field's dotted path → the source its
+ *   columns come from, and the expansions inside that one (`linkExpansions`)
  * @returns {{ name: string, path: string[] }[]}
  */
 export function csvColumns(source, { expand = {} } = {}) {
   const columns = [];
-  walk(deriveVariant(source, 'out'), [], 0, columns, expand);
+  walk(deriveVariant(source, 'out'), [], 0, columns, { expand, from: 0 });
   return columns;
 }
 
-function walk(schema, path, depth, columns, expand = {}) {
+/** `expand`'s paths start at `path[from]`: the record itself, or the link being expanded. */
+function walk(schema, path, depth, columns, { expand = {}, from }) {
+  const expanded = (target, at, level) =>
+    walk(deriveVariant(target.source, 'out'), at, level, columns, { expand: target.expand, from: at.length });
   for (const [name, prop] of Object.entries(schema.properties ?? {})) {
     if (name === 'href') continue;
     const at = [...path, name];
-    const target = expand[at.join('.')];
+    const target = expand[at.slice(from).join('.')];
 
     if (prop['x-link'] && target) {
-      walk(deriveVariant(target, 'out'), at, depth, columns);
+      expanded(target, at, depth);
     } else if (prop['x-link']) {
       columns.push(column([...at, 'permid']));
       if (depth === 0) columns.push(column([...at, prop['x-link'].label]));
@@ -68,12 +74,12 @@ function walk(schema, path, depth, columns, expand = {}) {
         throw new Error(`CSV supports arrays nested ${SEPARATORS.length} deep; ${at.join('.')} is deeper`);
       }
       const items = prop.items ?? {};
-      if (items['x-link'] && target) walk(deriveVariant(target, 'out'), [...at, ARRAY], depth + 1, columns);
+      if (items['x-link'] && target) expanded(target, [...at, ARRAY], depth + 1);
       else if (items['x-link']) columns.push(column([...at, ARRAY, 'permid']));
-      else if (items.properties) walk(items, [...at, ARRAY], depth + 1, columns, expand);
+      else if (items.properties) walk(items, [...at, ARRAY], depth + 1, columns, { expand, from });
       else columns.push(column([...at, ARRAY]));
     } else if (prop.properties) {
-      walk(prop, at, depth, columns, expand);
+      walk(prop, at, depth, columns, { expand, from });
     } else {
       columns.push(column(at));
     }
@@ -122,7 +128,7 @@ const line = (fields) => `${fields.map(csvField).join(',')}\r\n`;
  * The CSV serializer for a resource: its header line, and one line per record.
  *
  * @param {object} source  annotated payload source
- * @param {{ expand?: Record<string, object> }} [opts]  links to expand (see csvColumns)
+ * @param {{ expand?: Record<string, import('./link-includes.js').Expansion> }} [opts]  links to expand (see csvColumns)
  * @returns {{ columns: { name: string, path: string[] }[], header: () => string, record: (r: object) => string }}
  */
 export function csvSerializer(source, { expand } = {}) {

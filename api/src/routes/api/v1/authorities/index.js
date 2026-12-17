@@ -1,19 +1,15 @@
 import { registerCrudRoutes } from '../../../../lib/crud-routes.js';
-import { repositoryForResource } from '../../../../lib/repository.js';
 import { descriptorFor } from '../../../../lib/resource-tables.js';
-import { withLinkIncludes } from '../../../../lib/link-includes.js';
-import { targetReads } from '../../../../lib/target-reads.js';
+import { targetRead } from '../../../../lib/target-reads.js';
 
 export default async function authorities(fastify) {
   const descriptor = descriptorFor('authorities');
-  // `include=reference` (the single read's default) fills the reference stub from
-  // the references route's own read. With no database both repositories are
-  // undefined, and the stub's link stays unfilled.
-  const repository = withLinkIncludes(repositoryForResource(fastify, 'authorities'), {
-    source: descriptor.source,
-    includes: descriptor.includes,
-    targets: targetReads(fastify, ['references']),
-  });
+  // The shared target read (lib/target-reads.js), so the authority a taxon's
+  // `include=authority` fills is exactly what this route serves. `include=reference`
+  // (the single read's default) fills the reference stub from the references route's
+  // own read; with no database there is no repository, and the stub's link stays
+  // unfilled.
+  const { repository, hydrate } = targetRead(fastify, 'authorities');
 
   registerCrudRoutes(fastify, {
     type: 'authority',
@@ -22,6 +18,7 @@ export default async function authorities(fastify) {
     filters: descriptor.filters,
     includes: descriptor.includes,
     component: 'Authority',
+    hydrate,
     formats: ['text/csv'],
     // A payload in the authority source's shape, as a merged read returns it.
     stub: (permid = 'aut-00000000', includes) => ({

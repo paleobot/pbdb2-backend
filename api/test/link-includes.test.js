@@ -92,7 +92,8 @@ test('no repository, or no link include declared, returns the repository unchang
   const base = { readHead: async () => null, readHeads: async () => ({ records: [], hasMore: false }) };
   assert.equal(withLinkIncludes(base, { source: authoritySource, includes: {}, targets: {} }), base);
   // containingTaxa is built by the taxa repository, not filled from a link.
-  assert.equal(withLinkIncludes(base, { includes: descriptorFor('taxa').includes, targets: {} }), base);
+  const { containingTaxa } = descriptorFor('taxa').includes;
+  assert.equal(withLinkIncludes(base, { includes: { containingTaxa }, targets: {} }), base);
 });
 
 test('a link include without a target repository, or naming no link, fails at wiring time', () => {
@@ -109,7 +110,7 @@ test('a link include without a target repository, or naming no link, fails at wi
 
 // A filled record carries no field only an include adds, so neither does its expansion.
 const { legacyIDs: _legacyIDs, ...filledReferenceProperties } = referenceSource.properties;
-const filledReference = { ...referenceSource, properties: filledReferenceProperties };
+const filledReference = { source: { ...referenceSource, properties: filledReferenceProperties }, expand: {} };
 
 test('CSV expansions and the filled targets come from the declarations', () => {
   assert.deepEqual(linkExpansions(authoritySource, INCLUDES, new Set(['reference'])), {
@@ -118,9 +119,10 @@ test('CSV expansions and the filled targets come from the declarations', () => {
   });
   assert.deepEqual(linkExpansions(authoritySource, INCLUDES, undefined), { names: [], expand: {} });
   assert.deepEqual(filledLinkTargets(), new Map([
-    ['references', 'record'],
-    ['collections', 'record'],
-    ['taxa', new Set(['containingTaxa'])],
+    ['references', {}],
+    ['collections', {}],
+    ['authorities', { fillWith: 'reference' }],
+    ['taxa', { adds: new Set(['containingTaxa']) }],
   ]));
 });
 
@@ -325,11 +327,54 @@ test('includes into one target with and without a target include read it once ea
   assert.deepEqual(taxa.reads.map((r) => [...r.includes]), [[], ['containingTaxa']]);
 });
 
+// A fill that reads its target with one of the target's own includes (taxa-include-authority).
+
+const TAXA = descriptorFor('taxa');
+
+test('a taxon\'s authority is filled with its reference filled, from one read of the authorities', async () => {
+  const stubOf = (n) => ({ permid: `AUT-${n}`, citation: `C ${n}` });
+  const records = [
+    { permid: 'TXN-1', authority: stubOf(1) },
+    { permid: 'TXN-2', authority: stubOf(1) },
+    { permid: 'TXN-3', authority: null },
+    { permid: 'TXN-4', authority: stubOf(9) },
+  ];
+  const record = { permid: 'AUT-1', citation: 'C 1', reference: full(1), publishedInReference: false };
+  const authorities = targetRead([record]);
+  const base = {
+    readHeads: async () => ({ records: structuredClone(records), hasMore: false }),
+    readHead: async (permid) => structuredClone(records.find((r) => r.permid === permid) ?? null),
+  };
+  const repository = withLinkIncludes(base, {
+    source: TAXA.source, includes: TAXA.includes, targets: { authorities: authorities.read },
+  });
+
+  const { records: got } = await repository.readHeads({ includes: new Set(['authority']) });
+  const filled = { ...record, hydrated: ['once'] };
+  assert.deepEqual(got.map((r) => r.authority), [filled, filled, null, stubOf(9)]);
+  assert.notEqual(got[0].authority, got[1].authority, 'each record gets its own copy');
+  assert.deepEqual(authorities.reads, [{ ids: ['AUT-1', 'AUT-9'], page: { limit: 2 }, includes: new Set(['reference']) }]);
+
+  assert.deepEqual((await repository.readHead('TXN-1')).authority, filled, "the single read's default");
+});
+
+test('a taxa CSV expands the authority, and its reference inside it', () => {
+  const { legacyIDs: _ids, ...properties } = authoritySource.properties;
+  assert.deepEqual(linkExpansions(TAXA.source, TAXA.includes, ['authority']), {
+    names: ['authority'],
+    expand: { authority: { source: { ...authoritySource, properties }, expand: { reference: filledReference } } },
+  });
+});
+
 test('declaration checks: an unknown target include, a name that is not the path, a path through a non-object', () => {
   const declare = (includes) => linkIncludes(occurrenceSource, includes);
   assert.throws(
     () => declare({ 'acceptedTaxon.synonyms': { link: 'acceptedTaxon', targetInclude: 'synonyms' } }),
     /'synonyms', which 'taxa' does not declare/,
+  );
+  assert.throws(
+    () => declare({ collection: { link: 'collection', fillWith: 'synonyms' } }),
+    /'synonyms', which 'collections' does not declare/,
   );
   assert.throws(() => declare({ taxon: { link: 'acceptedTaxon', targetInclude: 'containingTaxa' } }), /must be named so/);
   assert.throws(() => declare({ winner: { link: 'identification.reference' } }), /must be named so/);
@@ -351,7 +396,7 @@ test('an occurrence CSV expands into each target\'s CSV source, keyed by the lin
   const collections = descriptorFor('collections').exportSource;
   const { legacyIDs: _ids, ...filledCollectionProperties } = collections.properties;
   assert.deepEqual(expand, {
-    collection: { ...collections, properties: filledCollectionProperties },
+    collection: { source: { ...collections, properties: filledCollectionProperties }, expand: {} },
     'identification.reference': filledReference,
   });
 });

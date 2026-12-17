@@ -1,6 +1,7 @@
 /**
  * Link includes (reference-enrichment; authority-include-reference design D1–D3,
- * collection-schema-include-references design D1–D3, occurrence-includes design D1–D5).
+ * collection-schema-include-references design D1–D3, occurrence-includes design D1–D5,
+ * taxa-include-authority design D1–D4).
  *
  * A link include names an `x-link` property of the resource's payload source by
  * its path: one link (`includes: { reference: { link: 'reference', … } }`), an
@@ -24,7 +25,9 @@
  * (`occurrences: { count, href }`) and the `href`s of its own links, and an added
  * chain its entries' `href`s. The target's single-read defaults are not applied:
  * filling is one level deep, and a filled collection's `primaryReference` stays a
- * stub. Array items are replaced in place, so their order and number are
+ * stub. One include is declared otherwise (`fillWith`): `authority` on taxa reads the
+ * authority with its own `reference` include, so its reference is filled too and never
+ * appears without the `publishedInReference` beside it. Array items are replaced in place, so their order and number are
  * unchanged. The link's own `href` is added afterwards by the citing route's
  * hydration, since it still has `permid`. Both are checked when the includes are
  * declared: the name must be `link` or `link.targetInclude`.
@@ -62,6 +65,7 @@ import { RESOURCE_DESCRIPTORS, descriptorFor } from './resource-tables.js';
  * @property {boolean} many             the property is an array of links
  * @property {string} [targetInclude]   the target's include whose field is added to the stub;
  *   absent when the link is filled with the target's record
+ * @property {string} [fillWith]        the target's include the filling record is read with
  */
 
 /**
@@ -90,14 +94,19 @@ export function linkIncludes(source, includes = {}) {
     const target = prop?.['x-link']?.target ?? prop?.items?.['x-link']?.target;
     if (!target) throw new Error(`Include '${name}' names '${include.link}', which is not a link of ${source?.title}`);
 
-    const { targetInclude } = include;
-    if (targetInclude !== undefined && !(targetInclude in (descriptorFor(target)?.includes ?? {}))) {
-      throw new Error(`Include '${name}' names '${targetInclude}', which '${target}' does not declare`);
+    const { targetInclude, fillWith } = include;
+    const ofTarget = targetInclude ?? fillWith;
+    if (ofTarget !== undefined && !(ofTarget in (descriptorFor(target)?.includes ?? {}))) {
+      throw new Error(`Include '${name}' names '${ofTarget}', which '${target}' does not declare`);
     }
     const expected = targetInclude === undefined ? include.link : `${include.link}.${targetInclude}`;
     if (name !== expected) throw new Error(`Include '${name}' adds '${expected}', so it must be named so`);
 
-    found.set(name, { path, target, many: !prop['x-link'], ...(targetInclude !== undefined ? { targetInclude } : {}) });
+    found.set(name, {
+      path, target, many: !prop['x-link'],
+      ...(targetInclude !== undefined ? { targetInclude } : {}),
+      ...(fillWith !== undefined ? { fillWith } : {}),
+    });
   }
   return found;
 }
@@ -133,7 +142,7 @@ export function withLinkIncludes(repository, { source, includes, targets }) {
     for (const name of names) {
       const spec = declared.get(name);
       if (!spec) continue;
-      const key = `${spec.target} ${spec.targetInclude ?? ''}`;
+      const key = `${spec.target} ${spec.targetInclude ?? ''} ${spec.fillWith ?? ''}`;
       groups.set(key, [...(groups.get(key) ?? []), spec]);
     }
     for (const specs of groups.values()) await fillLinks(records, specs, targets[specs[0].target]);
@@ -167,15 +176,15 @@ function parentOf(record, path) {
 /**
  * Fill the stubs at each spec's path (each item, for an array of links) from the
  * target's hydrated record for its permid, read once for the distinct permids of
- * every spec, with the specs' shared target include. With no target include the
- * stub is replaced by a copy of the record; with one, the stub is kept and the
+ * every spec, with the specs' shared target include or `fillWith`. With no target
+ * include the stub is replaced by a copy of the record; with one, the stub is kept and the
  * field the target include is named for is added to it. A null link, or a null or
  * absent embedded object on the way to it, is left alone, and an empty array
  * stays empty; a permid the read does not return (no longer a current head) keeps
  * its stub. Mutates the records.
  *
  * @param {object[]} records
- * @param {LinkInclude[]} specs  all into one target, with one target include (or none)
+ * @param {LinkInclude[]} specs  all into one target, with one target include or `fillWith` (or neither)
  * @param {TargetRead} target
  */
 async function fillLinks(records, specs, { repository, hydrate = (record) => record }) {
@@ -195,11 +204,12 @@ async function fillLinks(records, specs, { repository, hydrate = (record) => rec
   }
   if (ids.size === 0) return;
 
-  const { targetInclude } = specs[0];
+  const { targetInclude, fillWith } = specs[0];
+  const include = targetInclude ?? fillWith;
   const { records: found } = await repository.readHeads({
     ids: [...ids],
     page: { limit: ids.size },
-    includes: new Set(targetInclude === undefined ? [] : [targetInclude]),
+    includes: new Set(include === undefined ? [] : [include]),
   });
   const byPermid = new Map(found.map((r) => [r.permid, hydrate(r)]));
   // The field an include adds is the one it is named for (resource-routes, "Named includes").
@@ -225,23 +235,30 @@ async function fillLinks(records, specs, { repository, hydrate = (record) => rec
 
 /**
  * The links a CSV of `source` expands for an include set: the sorted names of its
- * CSV-capable link includes, and `expand` (the link's dotted path → the source its
- * target's CSV columns come from, `exportSource ?? source`) for csv.js.
+ * CSV-capable link includes, and `expand` for csv.js, the link's dotted path → the
+ * source its target's CSV columns come from (`exportSource ?? source`) and the
+ * expansions inside that one (the `reference` of a taxon's filled `authority`).
+ *
+ * @typedef {{ source: object, expand: Record<string, Expansion> }} Expansion
  *
  * @param {object} [source]  the exported payload source
  * @param {Record<string, import('./resource-tables.js').Include>} [includeDefs]
  * @param {Iterable<string>} [includes]  the request's include set
- * @returns {{ names: string[], expand: Record<string, object> }}
+ * @returns {{ names: string[], expand: Record<string, Expansion> }}
  */
 export function linkExpansions(source, includeDefs = {}, includes = []) {
   const declared = linkIncludes(source, includeDefs);
   const names = [...includes].filter((name) => declared.has(name) && includeDefs[name].csv).sort();
   const expand = Object.fromEntries(
     names.map((name) => {
-      const { path, target } = declared.get(name);
-      const descriptor = descriptorFor(target);
-      // A filled record is the target's list record with no includes of its own.
-      return [path.join('.'), exportSourceFor(descriptor.exportSource ?? descriptor.source, descriptor.includes)];
+      const { path, target, fillWith } = declared.get(name);
+      const { source: own, exportSource = own, includes: ownIncludes } = descriptorFor(target);
+      // A filled record is the target's list record with no includes of its own but `fillWith`.
+      const read = fillWith === undefined ? [] : [fillWith];
+      return [path.join('.'), {
+        source: exportSourceFor(exportSource, ownIncludes, read),
+        expand: linkExpansions(exportSource, ownIncludes, read).expand,
+      }];
     }),
   );
   return { names, expand };
@@ -271,19 +288,19 @@ export function exportSourceFor(exportSource, includeDefs = {}, includes = []) {
 
 /**
  * What some descriptor's link includes can put on a link into each target route
- * group: `'record'` when an include fills the link with the target's record
- * (`references`, `collections`), otherwise the set of fields target includes add
- * to the stub (`taxa`: `containingTaxa`).
+ * group: the target's record, when an include fills the link (`references`,
+ * `collections`, and `authorities` read with its `reference`), otherwise `adds`, the
+ * set of fields target includes add to the stub (`taxa`: `containingTaxa`).
  *
- * @returns {Map<string, 'record' | Set<string>>}
+ * @returns {Map<string, { adds?: Set<string>, fillWith?: string }>}
  */
 export function filledLinkTargets() {
   const targets = new Map();
   for (const { source, includes } of Object.values(RESOURCE_DESCRIPTORS)) {
-    for (const { target, targetInclude } of linkIncludes(source, includes).values()) {
+    for (const { target, targetInclude, fillWith } of linkIncludes(source, includes).values()) {
       const known = targets.get(target);
-      if (targetInclude === undefined) targets.set(target, 'record');
-      else if (known !== 'record') targets.set(target, new Set([...(known ?? []), targetInclude.split('.')[0]]));
+      if (targetInclude === undefined) targets.set(target, fillWith === undefined ? {} : { fillWith });
+      else if (!known || known.adds) targets.set(target, { adds: new Set([...(known?.adds ?? []), targetInclude.split('.')[0]]) });
     }
   }
   return targets;

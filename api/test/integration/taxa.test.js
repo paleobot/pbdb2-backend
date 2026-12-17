@@ -51,7 +51,7 @@ before(async () => {
   const authority = await insertAuthority(db.pool, {
     permid: await mintPermid(db.pool, 'AUT'),
     personId,
-    authority: { citation: 'Brongniart 1822' },
+    authority: { citation: 'Brongniart 1822', publishedInReference: false },
     referenceId: ref.id,
   });
 
@@ -226,13 +226,30 @@ test('the authority link resolves across groups', async (t) => {
   if (!db.available) return t.skip(db.reason);
 
   const { data } = (
-    await app.inject({ method: 'GET', url: `/api/v1/taxa/${blumenbachii}` })
+    await app.inject({ method: 'GET', url: `/api/v1/taxa?ids=${blumenbachii}` })
   ).json();
+  const [taxon] = data;
 
-  assert.equal(data.authority.citation, 'Brongniart 1822');
-  assert.ok(data.authority.href.startsWith(`${BASE}/api/v1/authorities/`), data.authority.href);
-  assert.deepEqual(Object.keys(data.authority), ['permid', 'citation', 'href']);
-  assert.deepEqual(Object.keys(data.accepted), ['permid', 'name', 'href']);
+  assert.equal(taxon.authority.citation, 'Brongniart 1822');
+  assert.ok(taxon.authority.href.startsWith(`${BASE}/api/v1/authorities/`), taxon.authority.href);
+  assert.deepEqual(Object.keys(taxon.authority), ['permid', 'citation', 'href']);
+  assert.deepEqual(Object.keys(taxon.accepted), ['permid', 'name', 'href']);
+});
+
+test('include=authority fills the link as the authority\'s own single read returns it', async (t) => {
+  if (!db.available) return t.skip(db.reason);
+  const get = async (url) => (await app.inject({ method: 'GET', url: `/api/v1${url}` })).json();
+
+  const { data: [{ authority: stub }] } = await get(`/taxa?ids=${blumenbachii}`);
+  const included = await get(`/taxa?ids=${blumenbachii}&include=authority`);
+  assertEnvelope('list', 'Taxon', included);
+  const { authority } = included.data[0];
+  assert.deepEqual(authority, { ...(await get(`/authorities/${stub.permid}`)).data, href: stub.href });
+  assert.equal(authority.reference.title, 'On the Trilobites');
+  assert.equal(authority.publishedInReference, false, 'the flag beside the reference');
+
+  // The single read's default.
+  assert.deepEqual((await get(`/taxa/${blumenbachii}`)).data.authority, authority);
 });
 
 test('a taxon with no authority reads as null', async (t) => {
@@ -280,7 +297,7 @@ test('a multi-entity read reports missing ids and accepts include=containingTaxa
   assert.equal(flatten(body.data[0].containingTaxa).length, 3);
 });
 
-test('a single read and an ids read with include=containingTaxa return the same record', async (t) => {
+test('a single read and an ids read with all its default includes return the same record', async (t) => {
   if (!db.available) return t.skip(db.reason);
 
   const single = (await app.inject({ method: 'GET', url: `/api/v1/taxa/${blumenbachii}` })).json();
@@ -288,7 +305,9 @@ test('a single read and an ids read with include=containingTaxa return the same 
     await app.inject({ method: 'GET', url: `/api/v1/taxa/${blumenbachii}?include=containingTaxa` })
   ).json();
   const list = (
-    await app.inject({ method: 'GET', url: `/api/v1/taxa?ids=${blumenbachii}&include=containingTaxa` })
+    await app.inject({
+      method: 'GET', url: `/api/v1/taxa?ids=${blumenbachii}&include=containingTaxa,authority`,
+    })
   ).json();
 
   assertEnvelope('single', 'Taxon', single);

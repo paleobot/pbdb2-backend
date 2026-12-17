@@ -84,11 +84,12 @@ test('an include is documented as a comma-separated array of its names, on the l
     assert.equal(include.style, 'form');
     assert.equal(include.explode, false);
     assert.equal(include.schema.type, 'array');
-    assert.deepEqual(include.schema.items.enum, ['containingTaxa']);
+    assert.deepEqual(include.schema.items.enum, ['containingTaxa', 'authority']);
     assert.equal(params.some((p) => p.name === 'includeContainingTaxa'), false);
   }
   const description = (params) => params.find((p) => p.name === 'include').description;
-  assert.match(description(single), /always includes `containingTaxa`/);
+  assert.match(description(single), /always includes `containingTaxa`, `authority`/);
+  for (const params of [list, single]) assert.match(description(params), /published only when the authority's `publishedInReference` is true/);
   // The include is named after its field, but stays findable by the word "classification".
   for (const params of [list, single]) assert.match(description(params), /classification/);
   assert.doesNotMatch(description(list), /always includes/);
@@ -132,7 +133,7 @@ test('authorities document the reference include, a default on the single read o
   assert.doesNotMatch(list.description, /always includes/);
 });
 
-test('ReferenceLink carries the reference\'s fields, optional; AuthorityLink stays a link', () => {
+test('ReferenceLink carries the reference\'s fields, optional; AuthorityLink the authority\'s', () => {
   const schemas = doc.components.schemas;
   const reference = schemas.ReferenceLink;
   for (const field of ['permid', 'title', 'href', 'publicationType', 'authors', 'publicationYear', 'doi']) {
@@ -142,8 +143,13 @@ test('ReferenceLink carries the reference\'s fields, optional; AuthorityLink sta
   for (const field of ['legacyIDs', 'citedBy']) assert.equal(field in reference.properties, false, field);
   assert.deepEqual(reference.required, ['permid']);
   assert.match(reference.description, /When the read includes the reference/);
-  assert.deepEqual(Object.keys(schemas.AuthorityLink.properties), ['permid', 'citation', 'href']);
-  assert.doesNotMatch(schemas.AuthorityLink.description, /includes/);
+  const authority = schemas.AuthorityLink;
+  assert.deepEqual(Object.keys(authority.properties), [
+    'permid', 'citation', 'href', 'reference', 'descriptors', 'year', 'publishedInReference',
+  ]);
+  assert.match(JSON.stringify(authority.properties.reference), /ReferenceLink/);
+  assert.deepEqual(authority.required, ['permid']);
+  assert.match(authority.description, /When the read includes the authority.*\?ids=\{permid\}&include=reference` returns it/);
 });
 
 test('occurrences document five includes, none a default', () => {

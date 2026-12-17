@@ -11,7 +11,9 @@
  * Reads go through `taxa-repository.js` rather than the generic repository:
  * `taxa` has no JSONB payload and no version chain. The list still goes through
  * the shared `listReadHandler`, so `ids` and pagination behave exactly as they
- * do on every other group.
+ * do on every other group. `include=authority` fills the
+ * authority link, with its reference, from the authorities route's own read
+ * (lib/link-includes.js); the single read includes it, and the chain, by default.
  *
  * There is NO STUB. Every other group falls back to stub data when no database
  * is configured; a stubbed taxonomy would be a fiction — half a million derived
@@ -22,7 +24,6 @@
 import { registerCrudRoutes } from '../../../../lib/crud-routes.js';
 import { descriptorFor } from '../../../../lib/resource-tables.js';
 import { targetRead } from '../../../../lib/target-reads.js';
-import { taxonSource } from '../../../../../../payloadSchemas/taxon.schema.js';
 
 const TYPE = 'taxon';
 
@@ -53,7 +54,7 @@ export default async function taxa(fastify) {
     // CSV columns come from the read-only taxon source, which describes this
     // read (taxa reads do not go through merge(), so it is passed only here).
     formats: ['text/csv'],
-    exportSource: taxonSource,
+    exportSource: descriptor.source,
     // Reached only when no database is configured: the shared handlers fall back
     // to `stub` in that case, and taxa's fallback is an honest failure.
     stub: noDatabase,

@@ -524,7 +524,10 @@ include>`), with every `href` the target route adds inside it (each chain entry'
 its own fields and `href`; nothing else of the target's record is added.
 
 The target's single-read default include set SHALL NOT apply to a filled record: filling is one
-level deep, so a filled collection's `primaryReference` is a stub. Nor SHALL a filled record carry a
+level deep, so a filled collection's `primaryReference` is a stub. The one exception is `authority` on
+taxa, declared to read the authority with its own `reference` include: the filled record is the item
+`GET /api/v1/authorities?ids=<permid>&include=reference` returns, so that the reference always comes
+with the `publishedInReference` that qualifies it (`taxa-reads`, "Taxa authority include"). Nor SHALL a filled record carry a
 field that only one of the target's includes adds (`legacyIDs`, a reference's `citedBy`), even when
 the request names that include for the citing record.
 
@@ -532,7 +535,7 @@ A link include SHALL reach a link that is a property of an object embedded in th
 (`identification.reference` on occurrences); an embedded object that is `null` or absent SHALL be
 skipped, like a `null` link.
 
-The links a read fills SHALL be read in one read per target and target include (or none), across every
+The links a read fills SHALL be read in one read per target and include of it (or none), across every
 requested include into it, whatever the number of distinct permids. A permid that read does not
 return SHALL leave its stub in place, with no field added.
 
@@ -555,6 +558,12 @@ return SHALL leave its stub in place, with no field added.
 
 - **WHEN** a page of occurrences is read with `include=reference,identification.reference`
 - **THEN** the references both fields cite are read in one read of the references' current heads
+
+#### Scenario: A taxon's authority is filled with its reference
+
+- **WHEN** a taxon is read in a list with `include=authority`
+- **THEN** its `authority`, without its `href`, equals the one item of
+  `GET /api/v1/authorities?ids={permid}&include=reference` for the authority's permid
 
 #### Scenario: The citing record's own includes do not reach a filled record
 

@@ -930,7 +930,7 @@ default set.
 
 - **WHEN** a client sends `GET /api/v1/taxa?include=synonyms`
 - **THEN** the system responds with HTTP 400 in the standard error shape
-- **AND** the error names `synonyms` and lists `containingTaxa`
+- **AND** the error names `synonyms` and lists `containingTaxa` and `authority`
 
 #### Scenario: An include with no name is rejected
 
@@ -950,7 +950,7 @@ default set.
 #### Scenario: Single and list reads agree on a record's shape
 
 - **WHEN** a client reads a taxon with `GET /api/v1/taxa/{permid}` and with
-  `GET /api/v1/taxa?ids={permid}&include=containingTaxa`
+  `GET /api/v1/taxa?ids={permid}&include=containingTaxa,authority`
 - **THEN** the single read's `data` equals the list's one item
 
 #### Scenario: A route with no includes rejects the parameter
